@@ -1,0 +1,214 @@
+/*
+ * SDR Scanner -- Java port.
+ *
+ * Local dev:      ./gradlew run
+ * Unit tests:     ./gradlew test
+ * Runtime image (current OS/arch, uses the JDK running Gradle -- fastest,
+ *                for local iteration): ./gradlew runtimeZipCurrent
+ * Release images (downloads a Bellsoft Liberica JDK per target -- see
+ *                 Phase 7 of the port plan for the full multi-platform
+ *                 task set): to be added alongside the release workflow.
+ */
+plugins {
+    id 'application'
+    id 'java'
+    id 'org.beryx.runtime' version '2.0.1'
+}
+
+group = 'net.jamesburnettnet'
+version = project.findProperty('projectVersion')
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+        vendor = JvmVendorSpec.BELLSOFT
+    }
+}
+
+application {
+    mainClass = 'net.jamesburnettnet.sdrscanner.app.Main'
+    applicationName = 'sdr-scanner'
+}
+
+repositories {
+    mavenCentral()
+}
+
+// usb4java-native-libraries is a pure-resource jar (Apple Silicon .dylib +
+// Windows-arm64 .dll that upstream org.usb4java doesn't ship) but its
+// published Gradle metadata declares org.gradle.jvm.version=23 anyway, since
+// it's published from the same multi-module build as the dsheirer usb4java
+// fork's actual (Java 23) class files. That attribute is meaningless for a
+// jar with no bytecode in it, so override it rather than dragging the whole
+// toolchain off Java 21 LTS for one resource-only dependency.
+dependencies {
+    components {
+        withModule('io.github.dsheirer:usb4java-native-libraries') { details ->
+            details.allVariants {
+                it.attributes {
+                    it.attribute(org.gradle.api.attributes.java.TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 21)
+                }
+            }
+        }
+    }
+}
+
+dependencies {
+    // RTL-SDR USB access (adapted from sdrtrunk's usb4java-based tuner layer,
+    // which calls org.usb4java.LibUsb directly -- the javax.usb (JSR-80)
+    // wrapper in org.usb4java:usb4java-javax isn't used and is intentionally
+    // left out).
+    //
+    // Pinned to 1.3.0: 1.3.2+ target Java 23 class files, which would force
+    // bumping the whole project off the Java 21 LTS toolchain just for this
+    // one dependency. usb4java-javax is excluded because its own POM pulls
+    // in stock org.usb4java:usb4java transitively, which is the exact same
+    // org.usb4java.* classes (same filename "usb4java-1.3.0.jar") this fork
+    // replaces -- a classpath/packaging collision with the fork's own
+    // classes. BUT that excluded chain (usb4java-javax -> org.usb4java:usb4java)
+    // is also the only thing that would have pulled in the actual native
+    // libusb4java-*.jar classifiers (org.usb4java:libusb4java:1.3.0 with no
+    // classifier is an empty <packaging>pom</packaging> aggregator -- all
+    // the real .so/.dylib/.dll bytes live in per-platform classified
+    // artifacts declared on org.usb4java:usb4java's POM), so excluding it
+    // silently produced a runtime image with no usable native library at
+    // all. Declaring the classifiers this project's 4 release targets
+    // actually need directly, below, sidesteps the whole excluded chain.
+    implementation('io.github.dsheirer:usb4java:1.3.0') {
+        exclude group: 'org.usb4java', module: 'usb4java-javax'
+    }
+    implementation 'org.usb4java:libusb4java:1.3.0:linux-x86-64'
+    implementation 'org.usb4java:libusb4java:1.3.0:linux-aarch64'
+    implementation 'org.usb4java:libusb4java:1.3.0:win32-x86-64'
+    // darwin-aarch64 (Apple Silicon) + win32-aarch64 native libs, which upstream org.usb4java doesn't ship.
+    implementation 'io.github.dsheirer:usb4java-native-libraries:1.3.0'
+
+    // Swing layout.
+    implementation 'com.miglayout:miglayout-swing:11.4.3'
+
+    // frequencies.json persistence.
+    implementation 'com.fasterxml.jackson.core:jackson-databind:2.22.1'
+
+    testImplementation platform('org.junit:junit-bom:5.14.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+    useJUnitPlatform()
+}
+
+// Read back by MainWindow (Package.getImplementationVersion()) for the window title, e.g. "SDR Scanner v0.3.0".
+jar {
+    manifest {
+        attributes 'Implementation-Version': project.version
+    }
+}
+
+// --- Vendored-runtime packaging (org.beryx.runtime) -------------------------
+// `runtimeZipCurrent`-style local image, using whatever JDK is running Gradle.
+runtime {
+    options = ['--strip-debug', '--compress', '2', '--no-header-files', '--no-man-pages']
+    modules = ['java.desktop', 'java.logging', 'java.prefs']
+}
+
+// --- Multi-platform release runtime images -----------------------------------
+// Downloads a Bellsoft Liberica JDK 21 per target and jlinks a self-contained
+// runtime image + zip for each -- no system Java required on the target
+// machine. Kept as 4 separate tasks (one per platform) rather than one task
+// with multiple targetPlatform() calls: sdrtrunk's build.gradle documents a
+// Runtime-plugin limitation where mixing a Windows target with non-Windows
+// targets in the same task/invocation doesn't work reliably, so each target
+// gets its own isolated task.
+def jdkVersion = '21.0.12+10'
+def bellsoftBase = "https://download.bell-sw.com/java/${jdkVersion}/bellsoft-jdk${jdkVersion}"
+def releaseJvmArgs = ['--enable-native-access=ALL-UNNAMED']
+
+def configureReleaseRuntime(rt, String zipBaseName, List<String> jvmArgs) {
+    rt.extension.addModules('java.desktop', 'java.logging', 'java.prefs')
+    rt.extension.additive.set(true)
+    rt.extension.addOptions('--strip-debug', '--compress', '2', '--no-header-files', '--no-man-pages')
+    rt.extension.launcherData.get().jvmArgs = jvmArgs
+    rt.extension.imageZip.set(file("${layout.buildDirectory.get()}/release/${zipBaseName}.zip"))
+}
+
+// The 'runtime' task (a dependency of runtimeZip*) stages the unzipped jlink image at
+// build/image/<applicationName>-<platformName>/ -- already containing the application plugin's
+// auto-generated bin/<appName> (unix) and bin/<appName>.bat (windows) launchers, both regardless of
+// target platform, with the unix one already carrying its executable bit on disk. doFirst on the
+// runtimeZip task runs after that staging is done but before this task's own zip step, so adding here
+// (rather than post-processing the finished zip) means the new files ride along with correct
+// permissions and don't require re-zipping/permission surgery on an already-built archive.
+//
+// start.sh/start.bat are thin wrappers that just exec the real bin/ launcher -- NOT copies of it: the
+// generated launcher script computes its own install root as "one directory above wherever this script
+// lives" (i.e. it assumes it's nested in bin/), so a byte-for-byte copy placed at the image root would
+// resolve that root one level too high and fail to find bin/java.
+def addStartScripts(String platformFolderName) {
+    File dir = file("${layout.buildDirectory.get()}/image/sdr-scanner-${platformFolderName}")
+    File unixLauncher = new File(dir, "bin/sdr-scanner")
+    File winLauncher = new File(dir, "bin/sdr-scanner.bat")
+
+    if (unixLauncher.exists()) {
+        File startSh = new File(dir, "start.sh")
+        startSh.text = "#!/bin/sh\ncd \"\$(dirname \"\$0\")\"\nexec bin/sdr-scanner \"\$@\"\n"
+        startSh.setExecutable(true, false)
+    }
+    if (winLauncher.exists()) {
+        File startBat = new File(dir, "start.bat")
+        startBat.text = "@echo off\r\n\"%~dp0bin\\sdr-scanner.bat\" %*\r\n"
+    }
+}
+
+// Also copies the already-staged, already-unzipped image tree into build/release/ alongside the zip,
+// so local testing on a matching platform (e.g. Linux x86_64 on a Linux x86_64 dev machine) can run
+// `build/release/sdr-scanner-<platform>/start.sh` directly without unzipping anything first.
+def copyExplodedImage(String platformFolderName) {
+    File src = file("${layout.buildDirectory.get()}/image/sdr-scanner-${platformFolderName}")
+    File dest = file("${layout.buildDirectory.get()}/release/sdr-scanner-${platformFolderName}")
+    dest.deleteDir()
+    copy {
+        from src
+        into dest
+    }
+    // Gradle's copy loses the executable bit -- restore it on the two files that need it.
+    new File(dest, "start.sh").setExecutable(true, false)
+    new File(dest, "bin/sdr-scanner").setExecutable(true, false)
+    new File(dest, "bin/java").setExecutable(true, false)
+}
+
+tasks.register('runtimeZipLinuxX64', org.beryx.runtime.RuntimeZipTask) { rt ->
+    configureReleaseRuntime(rt, "sdr-scanner-${version}", releaseJvmArgs)
+    rt.extension.targetPlatform("linux-x86_64") {
+        jdkHome = jdkDownload("${bellsoftBase}-linux-amd64-full.tar.gz")
+    }
+    doFirst { addStartScripts("linux-x86_64") }
+    doLast { copyExplodedImage("linux-x86_64") }
+}
+
+tasks.register('runtimeZipLinuxArm64', org.beryx.runtime.RuntimeZipTask) { rt ->
+    configureReleaseRuntime(rt, "sdr-scanner-${version}", releaseJvmArgs)
+    rt.extension.targetPlatform("linux-aarch64") {
+        jdkHome = jdkDownload("${bellsoftBase}-linux-aarch64-full.tar.gz")
+    }
+    doFirst { addStartScripts("linux-aarch64") }
+    doLast { copyExplodedImage("linux-aarch64") }
+}
+
+tasks.register('runtimeZipMacosArm64', org.beryx.runtime.RuntimeZipTask) { rt ->
+    configureReleaseRuntime(rt, "sdr-scanner-${version}", releaseJvmArgs)
+    rt.extension.targetPlatform("osx-aarch64") {
+        jdkHome = jdkDownload("${bellsoftBase}-macos-aarch64-full.tar.gz")
+    }
+    doFirst { addStartScripts("osx-aarch64") }
+    doLast { copyExplodedImage("osx-aarch64") }
+}
+
+tasks.register('runtimeZipWindowsX64', org.beryx.runtime.RuntimeZipTask) { rt ->
+    configureReleaseRuntime(rt, "sdr-scanner-${version}", releaseJvmArgs)
+    rt.extension.targetPlatform("windows-x86_64") {
+        jdkHome = jdkDownload("${bellsoftBase}-windows-amd64-full.zip")
+    }
+    doFirst { addStartScripts("windows-x86_64") }
+    doLast { copyExplodedImage("windows-x86_64") }
+}

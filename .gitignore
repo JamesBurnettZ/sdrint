@@ -1,58 +1,15 @@
-# Prerequisites
-*.d
-
-# Compiled Object files
-*.slo
-*.lo
-*.o
-*.obj
-
-# Precompiled Headers
-*.gch
-*.pch
-
-# Linker files
-*.ilk
-
-# Debugger Files
-*.pdb
-
-# Compiled Dynamic libraries
-*.so
-*.dylib
-*.dll
-*.so.*
-
-
-# Fortran module files
-*.mod
-*.smod
-
-# Compiled Static libraries
-*.lai
-*.la
-*.a
-*.lib
-
-# Executables
-*.exe
-*.out
-*.app
-
-# Build directories
+# Gradle
+.gradle/
 build/
-Build/
-build-*/
-dist/
-dist-*/
+!gradle/wrapper/gradle-wrapper.jar
+out/
 
-# CMake generated files
-CMakeFiles/
-CMakeCache.txt
-cmake_install.cmake
-Makefile
-install_manifest.txt
-compile_commands.json
+# Compiled class files
+*.class
+
+# Packaging output
+*.zip
+*.tar.gz
 
 # Temporary files
 *.tmp
@@ -60,35 +17,10 @@ compile_commands.json
 *.bak
 *.swp
 
-# vcpkg
-vcpkg_installed/
-
-# Vendored Windows runtime deps are intentionally committed (see lib/README.md)
-!lib/win64/*.dll
-!lib/win64/*.a
-
-# debug information files
-*.dwo
-
-# test output & cache
-Testing/
-.cache/
-
-# CPack packaging output
-_CPack_Packages/
-*.deb
-*.rpm
-*.msi
-CPackConfig.cmake
-CPackSourceConfig.cmake
-
 # IDE / editor
 .vscode/
 .idea/
-*.pro.user
-*.pro.user.*
-CMakeLists.txt.user
-CMakeUserPresets.json
+*.iml
 *~
 
 # OS cruft
