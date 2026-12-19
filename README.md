@@ -21,6 +21,17 @@ It is **receive only**, keeps everything in a local SQLite database and
 voice stays muted, and only what is sent in the clear is shown. Laws on
 listening to pagers and other private messages differ by country; check yours.
 
+## Screenshots
+
+![Following the calls of a P25 trunked system](docs/screenshots/p25-trunking.png)
+*A P25 control channel, its talkgroups, and the calls followed on a second dongle.*
+
+![ADS-B aircraft in the log and on the map](docs/screenshots/adsb-log-map.png)
+*ADS-B aircraft in the log and on the map.*
+
+![APRS stations on the offline map](docs/screenshots/aprs.png)
+*APRS stations on the offline map, with aircraft from a second dongle.*
+
 ## The window
 
 The window has two columns; drag the divider between them. On the right is the
@@ -80,6 +91,8 @@ any number of signals at once if they lie within about 1.6 MHz**. Beyond that:
 `remote-sdr` lends the dongles of one computer to sdrint on another. They then
 appear among sdrint's own and are used in the same way: tuned, swept, given to a
 tab. sdrint can use both kinds at once.
+
+<img src="docs/screenshots/dongles.png" alt="The Dongles window with a dongle plugged in and one from another computer" width="420">
 
 1. On the computer with the dongle, start `remote-sdr` (`remote-sdr.exe` on
    Windows; a dongle there needs its driver as described below). To have it run
