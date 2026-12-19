@@ -86,8 +86,11 @@ public:
     void setPins(const QList<MapPin>& pins);
 
     qint64 windowMs() const;   // 0 = all time
-    void setWindowMinutes(int min);
+    void setWindowMinutes(int min);   // also undoes clear()
     void reload();
+    // Hides what has been heard so far (not the pins): only what is heard
+    // from now on is shown. Nothing is deleted.
+    void clear();
 
     // Map layers, shared by both maps: "states", "roads", "places",
     // "labels", "trails" (shown unless hidden) and "airports", "military"
@@ -119,6 +122,7 @@ private:
     QList<EntityState> m_entities;
     bool m_showAirports = false;
     bool m_showMilitary = false;
+    qint64 m_clearedMs = 0;   // clear(): nothing heard before this is shown
 };
 
 class MapView : public QWidget {

@@ -746,9 +746,18 @@ qint64 MapModel::windowMs() const
 
 void MapModel::setWindowMinutes(int min)
 {
+    m_clearedMs = 0;
     m_ctx->settings().mapWindowMin = std::max(0, min);
     saveSettings();
     reload();
+}
+
+void MapModel::clear()
+{
+    m_clearedMs = QDateTime::currentMSecsSinceEpoch();
+    m_markers.clear();
+    m_tracks.clear();
+    emit changed();
 }
 
 void MapModel::saveSettings()
@@ -847,7 +856,7 @@ void MapModel::reload()
         m_markers.clear();
         m_tracks.clear();
         for (const EntityState& e : std::as_const(m_entities)) {
-            if (!e.lat || !e.lon)
+            if (!e.lat || !e.lon || e.lastSeenMs < m_clearedMs)
                 continue;
             MapMarker m;
             m.source = e.source;
@@ -875,7 +884,7 @@ void MapModel::reload()
         QList<Event> evs = m_trackEvents;
         std::sort(evs.begin(), evs.end(), [](const Event& a, const Event& b) { return a.tsMs < b.tsMs; });
         for (const Event& e : std::as_const(evs))
-            if (e.hasPosition())
+            if (e.hasPosition() && e.tsMs >= m_clearedMs)
                 addTrackPoint(e.source + QLatin1Char('|') + e.sourceId, *e.lat, *e.lon, e.tsMs);
         m_entities.clear();
         m_trackEvents.clear();
@@ -936,6 +945,8 @@ void MapModel::onEvent(const Event& e)
         }
         return;
     }
+    if (e.tsMs < m_clearedMs)
+        return;
     MapMarker prev = hadPrev ? *prevIt : MapMarker();
     MapMarker m;
     m.key = key;

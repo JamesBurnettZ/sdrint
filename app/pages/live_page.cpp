@@ -7,6 +7,7 @@
 #include "helpers.h"
 #include "models/event_model.h"
 #include "models/source_chips.h"
+#include "widgets/map_view.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -107,6 +108,21 @@ LivePage::LivePage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
             emit eventActivated(m_model->eventAt(i.row()));
     };
     connect(m_table, &QTableView::activated, this, activate);
+    // a click shows the station on the map: where this packet says it is, or
+    // where it was last heard
+    connect(m_table, &QTableView::clicked, this, [this](const QModelIndex& i) {
+        if (!i.isValid())
+            return;
+        const Event e = m_model->eventAt(i.row());
+        if (e.hasPosition()) {
+            emit showOnMap(e.source, e.sourceId, *e.lat, *e.lon);
+            return;
+        }
+        const auto& markers = MapModel::of(m_ctx)->markers();
+        const auto it = markers.find(e.source + QLatin1Char('|') + e.sourceId);
+        if (it != markers.end())
+            emit showOnMap(e.source, e.sourceId, it->lat, it->lon);
+    });
 
     m_flush = new QTimer(this);
     m_flush->setSingleShot(true);
@@ -221,7 +237,7 @@ void LivePage::updateCount()
         t += tr(" · showing the latest %1 stored; search or export for more").arg(kLoadRows);
     if (m_pause->isChecked())
         t += tr(" · paused");
-    t += tr(" · double-click a row for the full packet");
+    t += tr(" · click a row to show it on the map, double-click for the full packet");
     m_count->setText(t);
 }
 

@@ -114,6 +114,9 @@ public:
     void chooseDevice(quint64 id, const QString& deviceId);
     void setFollow(quint64 id, bool on);
     FollowInfo follow(quint64 id) const;
+    // What its decoders said, and what sdrint did with the calls, oldest first:
+    // for people to read or copy.
+    QString rawLog(quint64 id) const;
     QString chosenFollowDevice(quint64 id) const;   // for the calls; empty: automatic
     void chooseFollowDevice(quint64 id, const QString& deviceId);
 
@@ -167,8 +170,16 @@ private:
         decode::P25Grant call;
         int quality = -1;          // percent of the call received intact; kept when it is over
         qint64 callSince = 0;
+        qint64 firstTalk = 0;      // a followed call: when its voice was first heard; 0: not yet
         int calls = 0;
         QHash<quint32, qint64> skip;   // talkgroups found to be encrypted -> until
+        struct Waiting {
+            decode::P25Grant call;
+            qint64 seen = 0;       // the control channel last said it is on
+        };
+        QList<Waiting> waiting;    // calls on while another is followed, the latest said first
+        qint64 endedAt = 0;        // the last followed call
+        QHash<QString, qint64> noted;  // what the raw log was told about a call -> not again until
         qint64 lastTouched = 0;
     };
     struct Ident {                 // a hit being listened to by the sweep
@@ -223,7 +234,11 @@ private:
     void endSweepOn(Rx& rx);
     void tick();
     void onGrant(quint64 id, const decode::P25Grant& g);
-    void endFollow(Sig& child);
+    void endFollow(Sig& child, const QString& why);
+    void followNote(Sig& s, const decode::P25Grant& g, const QString& what);
+    bool wanted(const Sig& s, const decode::P25Grant& g, qint64 now) const;
+    void startCall(Sig& s, const decode::P25Grant& g, qint64 now);
+    void nextCall(Sig& s, qint64 now);
     Sig* sig(quint64 id);
     const Sig* sig(quint64 id) const;
     Rx* rxOf(quint64 id) const;

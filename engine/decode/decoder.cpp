@@ -370,7 +370,9 @@ void Decoder::start()
         auto t = std::make_unique<Tool>();
         t->options.mode = m.mode;
         t->channels = m.channels;
-        t->need = m.need;
+        // a followed call is P25 by its grant: its first good frame counts,
+        // so the start of the call is not lost
+        t->need = m_profile == Profile::P25 ? 1 : m.need;
         t->input = m.input;
         if (m.mode == '2')
             m_phase2 = t.get();
@@ -437,7 +439,7 @@ void Decoder::forget()
     m_voiceProto.clear();
     m_kind.clear();
     m_meta.clear();
-    m_protoAt = m_encAt = m_baudAt = m_talkAt = m_digitalAt = m_usefulAt = 0;
+    m_protoAt = m_encAt = m_baudAt = m_talkAt = m_digitalAt = m_usefulAt = m_endAt = 0;
     m_baud = 0;
     m_use = ChannelUse::Unknown;
     m_marks.clear();
@@ -446,6 +448,7 @@ void Decoder::forget()
         t->goodAt.clear();
         t->held.clear();
         t->lockedUntil = 0;
+        t->endNext = false;
     }
 }
 
@@ -499,8 +502,30 @@ void Decoder::onVoiceText(Tool* t, const QByteArray& data)
         t->textBuf.clear();
 }
 
+namespace {
+constexpr qsizetype kRawLines = Decoder::kRawLines;
+
+void addRaw(QList<Decoder::RawLine>& log, QString text)
+{
+    static const QRegularExpression colour(QStringLiteral("\\x1B\\[[0-9;]*[A-Za-z]"));   // the terminal's
+    text.remove(colour);
+    if (text.trimmed().isEmpty())
+        return;
+    log.append({QDateTime::currentMSecsSinceEpoch(), text});
+    if (log.size() > kRawLines)
+        log.remove(0, log.size() - kRawLines);
+}
+} // namespace
+
+void Decoder::note(const QString& text)
+{
+    addRaw(m_raw, QStringLiteral("sdrint: ") + text);
+}
+
 void Decoder::voiceLine(Tool* t, const QString& raw)
 {
+    if (!raw.contains(QLatin1String("no sync")))
+        addRaw(m_raw, QStringLiteral("[-f%1] ").arg(QLatin1Char(t->options.mode)) + raw);
     static const QRegularExpression stamp(QStringLiteral("^\\d\\d:\\d\\d:\\d\\d "));
     QString line = raw;
     static const QRegularExpression counter(QStringLiteral(" (LC: \\d/6|FN: [0-9A-F]{4}\\b|Ve: [0-9.]+;)"));   // M17's frame counters
@@ -509,6 +534,7 @@ void Decoder::voiceLine(Tool* t, const QString& raw)
         line.remove(counter);
     if (line.trimmed().isEmpty() || line.contains(QLatin1String("no sync")))
         return;
+    noteEnd(t, line);
     const VoiceLine v = parseVoiceLine(line);
     if (!v.protocol.isEmpty())
         t->lastProto = v.protocol;
@@ -710,15 +736,39 @@ void Decoder::updatePhase2()
     Voice::Options o;
     o.mode = '2';
     o.p25System = m_trunk.system().toULongLong(nullptr, 16);
-    if (m_slot && m_freq == m_slotHz)
-        o.slot = m_slot;
-    if (m_phase2->voice && o == m_phase2->options)
+    if (!m_phase2->voice || !(o == m_phase2->options)) {
+        m_phase2->options = o;
+        m_phase2->textBuf.clear();
+        m_phase2->pcmBuf.clear();
+        m_phase2->lastProto.clear();
+        launch(m_phase2);
+    }
+    // a new time slot does not start it afresh: it is told while it runs
+    m_phase2->voice->setSlot(m_slot && m_freq == m_slotHz ? m_slot : 0);
+}
+
+// The end of a transmission, said on the voice channel: Phase 1 sends a
+// terminator (TDU, TDULC); Phase 2 says MAC_END_PTT, and on the next line
+// which time slot it is about ("VCH 0 -" is slot 1).
+void Decoder::noteEnd(Tool* t, const QString& line)
+{
+    static const QRegularExpression vch(QStringLiteral("\\bVCH ([01]) - "));
+    static const QRegularExpression tdu(QStringLiteral("\\bTDU(LC)?\\b"));
+    if (line.contains(QLatin1String("MAC_END_PTT"))) {
+        t->endNext = true;
         return;
-    m_phase2->options = o;
-    m_phase2->textBuf.clear();
-    m_phase2->pcmBuf.clear();
-    m_phase2->lastProto.clear();
-    launch(m_phase2);
+    }
+    if (t->endNext) {
+        t->endNext = false;
+        if (const auto m = vch.match(line); m.hasMatch()) {
+            const int slot = m.captured(1).toInt() + 1;
+            if (!m_slot || m_freq != m_slotHz || slot == m_slot)
+                m_endAt = nowMs();
+        }
+        return;
+    }
+    if (t->options.mode == '1' && tdu.match(line).hasMatch())
+        m_endAt = nowMs();
 }
 
 void Decoder::located(const std::optional<Event>& e)

@@ -29,6 +29,8 @@ typedef jmp_buf escape;
 
 typedef struct {
     const sdrint_dsd_config *config;
+    dsd_opts *opts;
+    int slot;   /* the one opts are set for */
     escape out;
     short in[960];
     size_t in_at, in_size;
@@ -121,6 +123,18 @@ void cleanupAndExit(dsd_opts *opts, dsd_state *state)
     sdrint_dsd_exit();
 }
 
+static void set_slot(dsd_opts *opts, int slot)
+{
+    if (slot == 1 || slot == 2) {
+        opts->slot1_on = slot == 1;
+        opts->slot2_on = slot == 2;
+        opts->slot_preference = 3;
+    } else {
+        opts->slot1_on = opts->slot2_on = 1;
+        opts->slot_preference = 2;
+    }
+}
+
 sf_count_t sdrint_dsd_read(short *to, sf_count_t count)
 {
     run *r = current;
@@ -128,6 +142,11 @@ sf_count_t sdrint_dsd_read(short *to, sf_count_t count)
         if (r->in_at == r->in_size) {
             flush_text(r);
             r->in_at = 0;
+            if (r->config->mode == '2' && r->config->slot_now) {
+                const int slot = r->config->slot_now(r->config->user);
+                if (slot != r->slot)
+                    set_slot(r->opts, r->slot = slot);
+            }
             r->in_size = r->config->read(r->config->user, r->in, sizeof(r->in) / sizeof(*r->in));
             if (!r->in_size)
                 sdrint_dsd_exit();
@@ -142,6 +161,8 @@ void sdrint_dsd_audio(const void *pcm, size_t bytes)
     flush_text(current);   /* the log says what is being heard */
     current->config->audio(current->config->user, (const short *)pcm, bytes);
 }
+
+static void set_slot(dsd_opts *opts, int slot);
 
 static void configure(const sdrint_dsd_config *c, dsd_opts *opts, dsd_state *state)
 {
@@ -189,11 +210,8 @@ static void configure(const sdrint_dsd_config *c, dsd_opts *opts, dsd_state *sta
             if (state->p2_wacn && state->p2_sysid && state->p2_cc)
                 state->p2_hardset = 1;
         }
-        if (c->slot == 1 || c->slot == 2) {
-            opts->slot1_on = c->slot == 1;
-            opts->slot2_on = c->slot == 2;
-            opts->slot_preference = 3;
-        }
+        if (c->slot == 1 || c->slot == 2)
+            set_slot(opts, c->slot);
         break;
     case 'i':
     case 'm':
@@ -229,6 +247,8 @@ void sdrint_dsd_run(const sdrint_dsd_config *config)
     dsd_state *state = calloc(1, sizeof(*state));
     if (r && opts && state) {
         r->config = config;
+        r->opts = opts;
+        r->slot = config->slot == 1 || config->slot == 2 ? config->slot : 0;
         current = r;
         initOpts(opts);
         initState(state);

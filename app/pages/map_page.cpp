@@ -121,8 +121,8 @@ MapPage::MapPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ctx)
         idx = window->count() - 1;
     }
     window->setCurrentIndex(idx);
-    connect(window, qOverload<int>(&QComboBox::currentIndexChanged), this,
-            [model, window](int i) { model->setWindowMinutes(window->itemData(i).toInt()); });
+    // activated: picking the same time again also brings back a cleared map
+    connect(window, &QComboBox::activated, this, [model, window](int i) { model->setWindowMinutes(window->itemData(i).toInt()); });
     h->addWidget(window);
 
     // layers
@@ -150,6 +150,14 @@ MapPage::MapPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ctx)
     connect(m_pinBtn, &QToolButton::toggled, m_view, &MapView::setPinMode);
     connect(m_view, &MapView::pinModeChanged, m_pinBtn, &QToolButton::setChecked);
     h->addWidget(m_pinBtn);
+    auto* clear = new QToolButton(bar);
+    clear->setText(tr("Clear"));
+    clear->setToolTip(tr("Clear the map: what has been heard so far is hidden, and new positions appear as they come.\n"
+                         "Nothing is deleted, and pins stay. Pick a time again to bring it back."));
+    clear->setFocusPolicy(Qt::NoFocus);
+    clear->setProperty("action", true);
+    connect(clear, &QToolButton::clicked, model, &MapModel::clear);
+    h->addWidget(clear);
     auto* fit = new QToolButton(bar);
     fit->setText(tr("Fit"));
     fit->setToolTip(tr("Show all stations"));

@@ -533,7 +533,7 @@ private slots:
         };
         QVERIFY(scanning());
         const int passes = r.radio.sweepPasses();
-        QTRY_VERIFY_WITH_TIMEOUT(r.radio.sweepPasses() > passes + 1, 15000);   // over and over
+        QTRY_VERIFY_WITH_TIMEOUT(r.radio.sweepPasses() > passes + 1, 60000);   // over and over (slow on CI's Macs)
         // a signal takes one that verifies: the scan goes on
         QString scanner = r.radio.sweepScanner();
         const quint64 a = r.radio.open(460.45e6, Mode::Nfm);

@@ -23,6 +23,10 @@ typedef struct {
     unsigned long long p25_system;
     /* phase 2: the time slot to play (-V), 0 for both */
     int slot;
+    /* phase 2, optional: the time slot to play now, asked while it runs, so
+     * a decoder can follow calls from one slot to the other without starting
+     * afresh */
+    int (*slot_now)(void *user);
 
     void *user;
     /* Waits for up to count samples (48 kHz). 0: stop. */
