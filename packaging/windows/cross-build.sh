@@ -19,6 +19,7 @@ set -euo pipefail
 
 SRC=$(cd "$(dirname "$0")/../.." && pwd)
 BUILD=${1:-$SRC/build-win}
+mkdir -p "$BUILD" && BUILD=$(cd "$BUILD" && pwd)   # absolute: the zip is made from inside it
 QT_HOST=${QT_HOST:-$HOME/Qt/6.8.3/gcc_64}
 QT_STATIC=${QT_STATIC:-$HOME/Qt/6.8.3/mingw_64_static}
 DEPS=${DEPS:-$HOME/.local/mingw64-deps}

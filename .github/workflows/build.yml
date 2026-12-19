@@ -88,6 +88,7 @@ jobs:
         with:
           name: sdrint-debian13
           path: build/sdrint_*_debian13_amd64.deb
+          if-no-files-found: error
 
   ubuntu:
     name: Ubuntu 24.04 .deb (distro Qt 6.4)
@@ -124,6 +125,7 @@ jobs:
         with:
           name: sdrint-ubuntu24.04
           path: build/sdrint_*_ubuntu24.04_amd64.deb
+          if-no-files-found: error
 
   fedora:
     name: Fedora .rpm (Qt 6.8+)
@@ -159,6 +161,7 @@ jobs:
         with:
           name: sdrint-fedora41
           path: build/sdrint-*.fc41.x86_64.rpm
+          if-no-files-found: error
 
   windows:
     name: Windows (one static sdrint.exe, MinGW-w64)
@@ -208,6 +211,7 @@ jobs:
         with:
           name: sdrint-windows-x64
           path: build/sdrint-*-windows-x64.zip
+          if-no-files-found: error
 
   macos:
     name: macOS (Qt 6.8, Apple Silicon)
@@ -260,6 +264,7 @@ jobs:
         with:
           name: sdrint-macos-arm64
           path: sdrint-*-macos-arm64.dmg
+          if-no-files-found: error
 
   release:
     name: Release
