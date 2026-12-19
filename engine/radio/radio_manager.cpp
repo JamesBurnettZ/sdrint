@@ -1305,6 +1305,7 @@ void RadioManager::setFollow(quint64 id, bool on)
     if (!s || s->follow == on)
         return;
     s->follow = on;
+    s->waiting.clear();
     if (Sig* c = on ? nullptr : sig(s->child))
         endFollow(*c);
     if (on)
@@ -1350,6 +1351,25 @@ RadioManager::FollowInfo RadioManager::follow(quint64 id) const
     return f;
 }
 
+namespace {
+// A call the control channel has not repeated for this long is over.
+constexpr qint64 kWaitingMs = 3000;
+// After a call, the next one of the same conversation is waited for this
+// long: the others wait meanwhile, so a reply is not missed.
+constexpr qint64 kReplyMs = 1500;
+
+// The reply to a call: the same talkgroup, or the other radio of a call
+// between two.
+bool sameConversation(const decode::P25Grant& a, const decode::P25Grant& b)
+{
+    if (a.unit != b.unit)
+        return false;
+    if (!a.unit)
+        return a.target == b.target;
+    return a.target == b.target || (a.source && a.source == b.target) || (b.source && b.source == a.target);
+}
+} // namespace
+
 void RadioManager::onGrant(quint64 id, const decode::P25Grant& g)
 {
     Sig* s = sig(id);
@@ -1357,17 +1377,61 @@ void RadioManager::onGrant(quint64 id, const decode::P25Grant& g)
         return;
     const qint64 now = nowMs();
     Sig* c = sig(s->child);
-    if (c && c->active) {
-        if (c->call.sameCall(g))
-            c->call.merge(g);
-        return;   // one call at a time: the one being heard goes first
-    }
-    if (g.encrypted || s->skip.value(g.target, 0) > now || !rxOf(id) || !validFrequency(double(g.freqHz)))
+    if (c && c->active && c->call.sameCall(g)) {
+        c->call.merge(g);
         return;
+    }
+    if (!wanted(*s, g, now))
+        return;
+    // one call at a time: the others are remembered, for when it is over
+    auto it = std::find_if(s->waiting.begin(), s->waiting.end(), [&](const Sig::Waiting& w) { return w.call.sameCall(g); });
+    Sig::Waiting w{g, now};
+    if (it != s->waiting.end()) {
+        w.call = it->call;
+        w.call.merge(g);
+        s->waiting.erase(it);
+    }
+    s->waiting.prepend(w);
+    nextCall(*s, now);
+}
+
+bool RadioManager::wanted(const Sig& s, const decode::P25Grant& g, qint64 now) const
+{
+    return !g.encrypted && s.skip.value(g.target, 0) <= now && rxOf(s.id) && validFrequency(double(g.freqHz));
+}
+
+// When no call is followed: the waiting one of the same conversation, or
+// after a moment the one the control channel said last.
+void RadioManager::nextCall(Sig& s, qint64 now)
+{
+    const Sig* c = sig(s.child);
+    if (!s.follow || (c && c->active))
+        return;
+    s.waiting.removeIf([&](const Sig::Waiting& w) { return now - w.seen > kWaitingMs || !wanted(s, w.call, now); });
+    if (s.waiting.isEmpty())
+        return;
+    qsizetype pick = -1;
+    if (c && c->call.freqHz > 0)
+        for (qsizetype i = 0; i < s.waiting.size() && pick < 0; ++i)
+            if (sameConversation(s.waiting[i].call, c->call))
+                pick = i;
+    if (pick < 0) {
+        if (c && now - s.endedAt < kReplyMs)
+            return;   // a reply may still come
+        pick = 0;
+    }
+    const decode::P25Grant g = s.waiting.takeAt(pick).call;
+    startCall(s, g, now);
+}
+
+void RadioManager::startCall(Sig& parent, const decode::P25Grant& g, qint64 now)
+{
+    Sig* s = &parent;
+    Sig* c = sig(s->child);
     if (!c) {
         auto n = std::make_shared<Sig>();
         n->id = m_next++;
-        n->parent = id;
+        n->parent = s->id;
         m_sigs.insert(n->id, n);
         s->child = n->id;
         c = n.get();
@@ -1390,6 +1454,8 @@ void RadioManager::endFollow(Sig& c)
     if (!c.active)
         return;
     c.active = false;
+    if (Sig* p = sig(c.parent))
+        p->endedAt = nowMs();
     replanSoon();
 }
 
@@ -1411,11 +1477,15 @@ void RadioManager::tick()
             if (std::fabs(s->dec->frequency() - s->freqHz) < 1 && s->dec->digitalAt() >= s->callSince)
                 s->quality = s->dec->statusJson().value(QStringLiteral("quality")).toInt(s->quality);
             Sig* p = sig(s->parent);
+            const qint64 talk = s->dec->talkAt(), ended = s->dec->endedAt();
+            const bool others = p && !p->waiting.isEmpty();   // sooner when another call waits
             if (s->dec->encryptedNow() && now - s->callSince > 800) {
                 if (p)
                     p->skip[s->call.target] = now + 5 * 60000;
                 endFollow(*s);
-            } else if (now > std::max(s->callSince + 4000, s->dec->talkAt() + 2500)) {
+            } else if (talk >= s->callSince && ended >= s->callSince && ended + 1000 >= talk && now >= ended + 300) {
+                endFollow(*s);   // the voice channel said so (and nobody talked again since)
+            } else if (now > std::max(s->callSince + (others ? 2500 : 4000), talk + (others ? 1200 : 2500))) {
                 endFollow(*s);   // it is over, or cannot be received
             }
             continue;
@@ -1430,6 +1500,9 @@ void RadioManager::tick()
                                           && s->cls.result().name != h->modulation)))
                 learnFrom(h->id, s->dec, s->cls.result());
     }
+    for (const quint64 id : std::as_const(m_order))   // a call that has waited, once the last one is over
+        if (Sig* s = sig(id); s && s->follow)
+            nextCall(*s, now);
     for (const auto& rx : std::as_const(m_rx))
         if (!rx->running && now >= rx->retryAt) {
             replanSoon();

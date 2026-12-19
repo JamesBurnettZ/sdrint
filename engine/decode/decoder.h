@@ -147,6 +147,9 @@ public:
     QString kind() const { return m_kind; }              // voice, data or tone
     bool encryptedNow() const;
     qint64 talkAt() const { return m_talkAt; }
+    // The voice channel said the transmission is over (in the time slot set
+    // with setSlot); 0: not since it was tuned.
+    qint64 endedAt() const { return m_endAt; }
     qint64 digitalAt() const { return m_digitalAt; }
     int baud() const;
 
@@ -175,6 +178,7 @@ private:
         QList<qint64> goodAt;
         QStringList held;        // lines waiting for confirmation
         qint64 lockedUntil = 0;
+        bool endNext = false;    // Phase 2: MAC_END_PTT, and the next line says which slot
     };
     struct Entry {
         quint64 id;
@@ -200,6 +204,7 @@ private:
     void grant(const QString& proto, const P25Grant& g);
     void encrypted(const QString& proto);
     void updatePhase2();
+    void noteEnd(Tool* t, const QString& line);
     void gpsLine(Tool* t, const QString& text);
     void located(const std::optional<Event>& e);
     void forget();   // a new frequency
@@ -226,6 +231,7 @@ private:
     int m_protoCount = 0;         // times m_proto was recognised in a row
     QString m_voiceProto;         // the voice system recognised on this frequency
     qint64 m_protoAt = 0;
+    qint64 m_endAt = 0;
     qint64 m_talkAt = 0, m_digitalAt = 0;   // last decoded speech, last good voice-system frame
     qint64 m_usefulAt = 0;
     qint64 m_encAt = 0;

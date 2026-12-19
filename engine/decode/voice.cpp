@@ -76,7 +76,8 @@ void Voice::run()
     sdrint_dsd_config c = {};
     c.mode = m_options.mode;
     c.p25_system = m_options.p25System;
-    c.slot = m_options.slot;
+    c.slot = m_slot;
+    c.slot_now = [](void* me) { return static_cast<Voice*>(me)->m_slot.load(); };
     c.user = this;
     c.read = [](void* me, short* to, size_t count) { return static_cast<Voice*>(me)->read(to, count); };
     c.text = [](void* me, const char* text, size_t bytes) {

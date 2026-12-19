@@ -169,6 +169,12 @@ private:
         qint64 callSince = 0;
         int calls = 0;
         QHash<quint32, qint64> skip;   // talkgroups found to be encrypted -> until
+        struct Waiting {
+            decode::P25Grant call;
+            qint64 seen = 0;       // the control channel last said it is on
+        };
+        QList<Waiting> waiting;    // calls on while another is followed, the latest said first
+        qint64 endedAt = 0;        // the last followed call
         qint64 lastTouched = 0;
     };
     struct Ident {                 // a hit being listened to by the sweep
@@ -224,6 +230,9 @@ private:
     void tick();
     void onGrant(quint64 id, const decode::P25Grant& g);
     void endFollow(Sig& child);
+    bool wanted(const Sig& s, const decode::P25Grant& g, qint64 now) const;
+    void startCall(Sig& s, const decode::P25Grant& g, qint64 now);
+    void nextCall(Sig& s, qint64 now);
     Sig* sig(quint64 id);
     const Sig* sig(quint64 id) const;
     Rx* rxOf(quint64 id) const;

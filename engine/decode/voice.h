@@ -9,6 +9,7 @@
 #include <QMutex>
 #include <QObject>
 #include <QWaitCondition>
+#include <atomic>
 #include <memory>
 
 class QThread;
@@ -21,8 +22,7 @@ public:
     struct Options {
         char mode = 'a';             // which systems, see sdrint_dsd.h
         quint64 p25System = 0;       // Phase 2: WACN, system ID and NAC
-        int slot = 0;                // Phase 2: the time slot to play; 0: both
-        bool operator==(const Options& o) const { return mode == o.mode && p25System == o.p25System && slot == o.slot; }
+        bool operator==(const Options& o) const { return mode == o.mode && p25System == o.p25System; }
     };
 
     explicit Voice(const Options& o, QObject* parent = nullptr);
@@ -33,6 +33,7 @@ public:
     quint64 id() const { return m_id; }
     void write(const QByteArray& pcm48k);   // 16 bit; dropped if it cannot keep up
     void stop();                            // without waiting
+    void setSlot(int slot) { m_slot = slot; }   // Phase 2: the time slot to play from now on; 0: both
 
 signals:   // from its thread
     void text(quint64 id, const QByteArray& log);
@@ -50,6 +51,7 @@ private:
     QByteArray m_in;
     qsizetype m_at = 0;
     bool m_stop = false;
+    std::atomic<int> m_slot{0};
 };
 
 } // namespace sdrint::decode
