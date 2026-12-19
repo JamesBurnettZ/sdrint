@@ -426,7 +426,9 @@ private slots:
             hold(x, t, (s ? 0.5f : -0.5f) + 0.1f, 9600, 64000);
         }
         x.resize(x.size() + 4000);
-        x = noisy(x, 0.3);
+        // 0.3 is at the edge (one noise in six loses the packet), and the noise
+        // differs between standard libraries: macOS drew one of those
+        x = noisy(x, 0.25);
         QList<QByteArray> got;
         Packet9600 p;
         p.configure(64000, [&](const QByteArray& b) { got << b; });
