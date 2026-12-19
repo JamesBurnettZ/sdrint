@@ -1,0 +1,240 @@
+sdrint - third-party notices
+============================
+
+sdrint is built from the SDRInt receive engine; the notices below cover both.
+
+sdrint is free software licensed under the GNU General Public License,
+version 3 or (at your option) any later version (GPL-3.0-or-later). See LICENSE.
+
+sdrint contains or uses the following third-party software. Their licenses are
+compatible with GPL-3.0-or-later, and the combined work is distributed under
+GPL-3.0-or-later.
+
+
+1. Qt 6 (Core, Gui, Widgets, Network, Sql with the SQLite driver, Multimedia)
+---------------------------------------------------------------------------
+Copyright (C) The Qt Company Ltd. and other contributors.
+https://www.qt.io/
+
+Used under the GNU Lesser General Public License version 3 (LGPL-3.0), see
+licenses/LGPL-3.0.txt, and alternatively the GNU General Public License
+(GPL-2.0/GPL-3.0). On Linux Qt is linked dynamically against the
+distribution's Qt packages, on macOS against the frameworks in the application
+bundle. The single-file Windows program contains Qt, unmodified and linked
+statically, under the GPL version 3; packaging/windows/build-static-qt.sh
+builds it from Qt's source, so anyone can rebuild sdrint with a changed Qt.
+The Qt source code is available from https://download.qt.io/ and
+https://code.qt.io/.
+
+Qt includes third-party components (for example SQLite, public domain;
+libpng; FreeType; HarfBuzz; zlib; PCRE2). Their notices are listed in the
+Qt documentation ("Licenses Used in Qt") and in Qt's own source tree.
+
+Qt's SQLite driver uses SQLite, which is in the public domain.
+
+
+2. libusb-1.0, version 1.0.30
+-----------------------------
+Copyright (C) 2001 Johannes Erdfelt <johannes@erdfelt.com>
+Copyright (C) 2007-2009 Daniel Drake <dsd@gentoo.org>
+Copyright (C) 2010-2012 Peter Stuge <peter@stuge.se>
+Copyright (C) 2008-2016 Nathan Hjelm <hjelmn@users.sourceforge.net>
+Copyright (C) 2009-2013 Pete Batard <pete@akeo.ie>
+Copyright (C) 2009-2013 Ludovic Rousseau <ludovic.rousseau@gmail.com>
+Copyright (C) 2010-2012 Michael Plante <michael.plante@gmail.com>
+Copyright (C) 2011-2013 Hans de Goede <hdegoede@redhat.com>
+Copyright (C) 2012-2013 Martin Pieuchot <mpi@openbsd.org>
+Copyright (C) 2012-2013 Toby Gray <toby.gray@realvnc.com>
+Copyright (C) 2013-2018 Chris Dickens <christopher.a.dickens@gmail.com>
+and other contributors (see third_party/libusb/AUTHORS).
+https://libusb.info/  https://github.com/libusb/libusb
+
+License: GNU Lesser General Public License, version 2.1 or (at your option)
+any later version (LGPL-2.1-or-later). Full text: third_party/libusb/COPYING.
+Compiled from source and linked statically into sdrint. Because the
+whole program is released under GPL-3.0-or-later with complete source code,
+the LGPL relinking requirement is met: anyone can rebuild sdrint with a
+modified libusb from this repository.
+
+
+3. librtlsdr (RTL-SDR Blog fork), version 1.3.6
+-----------------------------------------------
+Copyright (C) 2012-2014 by Steve Markgraf <steve@steve-m.de>
+Copyright (C) 2012 by Dimitri Stolnikov <horiz0n@gmx.net>
+Copyright (C) 2012 by Hoernchen <la@tfc-server.de>
+Copyright (C) 2012 by Sylvain Munaut <tnt@246tNt.com>
+Copyright (C) 2012 by Mauro Carvalho Chehab <mchehab@redhat.com>
+Copyright (C) 2013 by Harald Welte <laforge@gnumonks.org>
+and other contributors (see third_party/librtlsdr/AUTHORS), with RTL-SDR Blog
+modifications for the V3/V4 dongles.
+https://github.com/rtlsdrblog/rtl-sdr-blog
+
+License: GNU General Public License, version 2 or (at your option) any later
+version (GPL-2.0-or-later). Full text: third_party/librtlsdr/COPYING.
+Compiled from source and linked statically into sdrint (the Debian package
+uses the distribution's librtlsdr and libusb instead).
+Note: tuner_fc2580.c/.h, rtlsdr_i2c.h and reg_field.h carry no individual
+license header; they are distributed as part of librtlsdr under its
+GPL-2.0-or-later COPYING file.
+
+
+4. dsd-fme (Digital Speech Decoder, Florida Man Edition)
+--------------------------------------------------------
+Copyright (C) 2010 DSD Author
+GPG Key ID: 0x3F1D7FD0 (74EF 430D F7F2 0A48 FCE6  F630 FAA2 635D 3F1D 7FD0)
+with the work of LWVMOBILE (Florida Man Edition), szechyjs, Louis-Erig Herve
+and others; it also contains code by Edouard Griffiths F4EXB (DSDcc), from
+OP25 (KA1RBI and others) and from EZPWD Reed-Solomon (Copyright (C) 2014-2017
+Hard Consulting Corporation).
+https://github.com/lwvmobile/dsd-fme
+
+Decodes digital voice in sdrint. License: ISC, with the files named in
+third_party/dsd-fme/UPSTREAM.txt under GPL-3.0(-or-later) or LGPL.
+
+    Permission to use, copy, modify, and/or distribute this software for any
+    purpose with or without fee is hereby granted, provided that the above
+    copyright notice and this permission notice appear in all copies.
+
+    THE SOFTWARE IS PROVIDED "AS IS" AND ISC DISCLAIMS ALL WARRANTIES WITH
+    REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+    MERCHANTABILITY AND FITNESS.  IN NO EVENT SHALL ISC BE LIABLE FOR ANY
+    SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+    WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+    ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
+    IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+Compiled from source and linked statically into sdrint, with changes that
+third_party/dsd-fme/UPSTREAM.txt lists. Its files under GPL version 2 only
+(the D-STAR header) are not included; sdrint has its own code for that.
+
+
+5. mbelib
+---------
+Copyright (C) 2010 mbelib Author
+GPG Key ID: 0xEA5EFE2C (9E7A 5527 9CDC EBF7 BF1B  D772 4F98 E863 EA5E FE2C)
+https://github.com/lwvmobile/mbelib (the fork that dsd-fme uses)
+
+License: ISC, the same text as under 4. (third_party/mbelib/COPYRIGHT).
+Compiled from source and linked statically into sdrint, except its AMBE+2
+decoder (ambe3600x2450.c), which sdrint leaves out. It decodes the IMBE and
+AMBE voice codecs, which may be covered by patents where you live; the
+licenses here are copyright licenses and grant none. A port of the AMBE+2
+decoder to SCL is kept in the separate sdrint-codecs repository and is only
+compiled on a user's computer at their request.
+
+
+6. codec2, version 1.2.0
+------------------------
+Copyright (C) 2009-2023 David Rowe and contributors.
+https://github.com/drowe67/codec2
+
+Decodes the voice of M17. License: GNU Lesser General Public License, version
+2.1 (third_party/codec2/COPYING), used here under the GNU General Public
+License as its section 3 allows. Compiled from source and linked statically.
+It contains kiss_fft, Copyright (c) 2003-2010 Mark Borgerding, BSD license:
+see the notice in third_party/codec2/src/kiss_fft.c.
+
+
+7. rtl_433, version 25.12
+-------------------------
+Copyright (C) 2012 by Benjamin Larsson <benjamin@southpole.se>,
+Christian W. Zuckschwerdt <zany@triq.net>, Tommy Vestermark, and the many
+contributors listed in third_party/rtl_433/AUTHORS and in each decoder file.
+https://github.com/merbanan/rtl_433
+
+Decodes sensors and remotes. License: GNU General Public License, version 2 or
+(at your option) any later version (GPL-2.0-or-later). Full text:
+third_party/rtl_433/COPYING.
+The device decoders and their support code are compiled from source and linked
+statically into sdrint. engine/decode/rtl433.* is a C++ port of rtl_433's
+baseband.c, pulse_detect.c, pulse_detect_fsk.c and parts of r_api.c,
+distributed under GPL-3.0-or-later as permitted by the "or any later version"
+clause.
+Note: a few decoder files (e.g. newkaku.c, oregon_scientific_sl109h.c,
+prologue.c) carry no individual license header; they are distributed as part
+of rtl_433 under its GPL-2.0-or-later COPYING file.
+
+
+8. OpenSSL (libcrypto)
+----------------------
+Copyright (c) 1998-2025 The OpenSSL Project Authors.
+https://www.openssl.org/  License: Apache License 2.0.
+Used for AES (Meshtastic channel decryption, settings secrets) and random
+numbers. Linked dynamically from the operating system on Linux, shipped in
+the application bundle on macOS, and linked statically on Windows.
+
+9. zlib
+-------
+Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler.
+https://zlib.net/  License: zlib license.
+Used to read the gzip files of the optional worldwide aircraft database.
+Linked dynamically on Linux and macOS, statically on Windows.
+
+
+sdrint runs no other program: all of the above is part of it.
+
+Everything else in sdrint (DSP, FFT, APRS, ADS-B and LoRa/Meshtastic/MeshCore decoders,
+parsers, geometry, export, desktop interface, map rendering, icon) is original code in
+this repository, licensed GPL-3.0-or-later.
+
+The LoRa receiver and codec (engine/lora) were written for SDRInt from the
+published LoRa reverse-engineering papers (Robyns et al. 2018; Tapparel et al.
+2020). Their bit conventions were checked against gr-lora_sdr
+(https://github.com/tapparelj/gr-lora_sdr, GPL-3.0), but no code from it is
+included. The Meshtastic header layout, channel hash, default frequency
+formula, AES-CTR nonce layout and protobuf field numbers follow the public
+Meshtastic documentation, firmware and protobufs
+(https://github.com/meshtastic/firmware, https://github.com/meshtastic/protobufs,
+GPL-3.0); no firmware code or generated protobuf code is included. SDRInt
+decrypts Meshtastic payloads only with the published default channel key and
+keys the user enters for their own channels; AES comes from OpenSSL
+(libcrypto, Apache-2.0, see 8.).
+
+10. Natural Earth map data
+-------------------------
+Made with Natural Earth. Free vector and raster map data @ naturalearthdata.com.
+Public domain (https://www.naturalearthdata.com/about/terms-of-use/).
+The offline base map (resources/map/basemap.bin: land, lakes, borders, state
+and province lines, roads, populated places) is derived from Natural Earth
+1:10m data by SDRInt's tools/make_mapdata; see THIRD_PARTY_SOURCES for the exact files.
+The map is drawn by sdrint's own code (engine/map, app/widgets/map_view);
+no map library or online tile service is used.
+
+11. GeoNames place names
+-----------------------
+Place names: GeoNames (https://www.geonames.org), licensed under Creative
+Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/).
+The "towns" layer of resources/map/basemap.bin (about 220,000 towns and
+villages with 500 or more inhabitants) is derived from GeoNames cities500 by
+SDRInt's tools/make_mapdata: only the name, position, feature code and population are
+used, and places are filtered and ranked by population. The map credits
+GeoNames on screen.
+
+12. FAA aircraft registry (offline aircraft database)
+----------------------------------------------------
+Aircraft registrations, makes and models: FAA Releasable Aircraft Database
+(https://registry.faa.gov/aircraftinquiry/, US Federal Aviation
+Administration), a US government work in the public domain.
+resources/aircraft/faa_aircraft.bin is derived from it by
+SDRInt's tools/make_aircraftdb; see THIRD_PARTY_SOURCES. Owner names are kept only for
+companies and government bodies; private owners and addresses are not
+included. sdrint never downloads them itself.
+
+13. OurAirports (map airports and military airfields)
+----------------------------------------------------
+Airports, military airfields and runways: OurAirports
+(https://ourairports.com/data/), released by its authors to the public
+domain. resources/airports/airports.json is derived from it by
+`sdrint --make-airports` (large and medium airports, and military
+airfields with a runway). sdrint downloads newer data only when the user
+presses "Update" under Airports in Settings.
+
+14. Protocol references for the newer decoders
+----------------------------------------------
+No code from these projects is included; sdrint's decoders were written
+for it, following the field layouts and methods these open projects document:
+ - MeshCore documentation (https://docs.meshcore.io, packet_format and
+   payloads; MeshCore is MIT licensed): the packet header, path and node
+   advert layout. The LoRa settings (sync word 0x12, 16-symbol preamble, CRC
+   on) follow the MeshCore firmware's radio setup. No firmware code is
+   included.

@@ -1,0 +1,9 @@
+Project:   librtlsdr, RTL-SDR Blog fork (supports RTL-SDR Blog V3 and V4 dongles)
+Version:   1.3.6 (tag v1.3.6, commit 240bd0e1e6d9f64361b6949047468958cd08aa31)
+Source:    https://github.com/rtlsdrblog/rtl-sdr-blog/archive/refs/tags/v1.3.6.tar.gz
+SHA-256:   0da16913e2988f79d9f3ce2794cecfd35f187ce0a5581c4e0de1b28f01f61a38 (tag archive)
+License:   GPL-2.0-or-later (see COPYING)
+Files:     Unmodified copies of the library (src/librtlsdr.c), the tuner drivers
+           (R820T/R820T2/R828D, E4000, FC0012, FC0013, FC2580) and their headers.
+           The command-line tools (rtl_fm, rtl_adsb, rtl_tcp, ...) are NOT vendored.
+           Linked statically (rtlsdr_STATIC).

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=sdrint
+GenericName=SDR receiver
+Comment=Find, identify and decode radio signals with RTL-SDR dongles
+Exec=sdrint
+Icon=sdrint
+Terminal=false
+Categories=HamRadio;Network;Utility;
+Keywords=SDR;RTL-SDR;APRS;ADS-B;Meshtastic;MeshCore;radio;scanner;
+StartupWMClass=sdrint

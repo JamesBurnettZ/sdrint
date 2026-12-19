@@ -1,28 +1,60 @@
-# Gradle
-.gradle/
-build/
-!gradle/wrapper/gradle-wrapper.jar
-out/
+# Build folders
+/build/
+/build-*/
+/cmake-build-*/
+/out/
+/obj-*/
+/Testing/
+CMakeUserPresets.json
+compile_commands.json
 
-# Compiled class files
-*.class
+# Packages and release files
+/dist/
+/_CPack_Packages/
+/sdrint.app/
+/sdrint-*.zip
+/SHA256SUMS.txt
+*.deb
+*.rpm
+*.dmg
 
-# Packaging output
-*.zip
-*.tar.gz
+# Data written by a portable or test run
+/portable.txt
+/sdrint.ini
+/hits.json
+/radio.json
+/test-data/
+*.sqlite
+*.sqlite-journal
+*.sqlite-shm
+*.sqlite-wal
 
-# Temporary files
-*.tmp
+# Settings with a password, and signing keys
+/remote-sdr.conf
+*.p12
+*.pfx
+
+# Logs, profiling and crash files
 *.log
-*.bak
-*.swp
+callgrind.out.*
+core.[0-9]*
+perf.data*
 
-# IDE / editor
-.vscode/
+# Editors and tools
+.cache/
+.ccls-cache/
+.clangd/
 .idea/
-*.iml
+.qtcreator/
+.vs/
+.vscode/
+*.autosave
+*.swp
+*.user
+*.user.*
 *~
 
-# OS cruft
+# Operating systems
 .DS_Store
 Thumbs.db
+desktop.ini

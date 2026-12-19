@@ -1,140 +1,356 @@
-# SDR Scanner
+# sdrint
 
-[![Build and Test](https://github.com/JamesBurnettNET/SDR-Scanner/actions/workflows/build.yml/badge.svg)](https://github.com/JamesBurnettNET/SDR-Scanner/actions/workflows/build.yml)
-[![Release](https://github.com/JamesBurnettNET/SDR-Scanner/actions/workflows/release.yml/badge.svg)](https://github.com/JamesBurnettNET/SDR-Scanner/actions/workflows/release.yml)
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+sdrint is a **desktop signals intelligence tool for RTL-SDR dongles** on
+Linux and Windows (and macOS). It finds radio signals, works out what they
+are, and decodes them:
 
-A traditional analog-style radio scanner, built on an RTL-SDR (or compatible)
-USB dongle instead of dedicated scanner hardware. Pure Java/Swing — no
-external DSP framework, no system Java install required (each release ships
-its own vendored JDK). Originally a Qt/C++ app; rewritten in Java following
-the patterns of [**sdrtrunk**](https://github.com/DSheirer/sdrtrunk) (GPLv3),
-whose usb4java-based RTL2832/R820T tuner layer this project adapts.
+- **Sweep** a range: every signal that a decoder could verify is listed with its
+  protocol, width, modulation and how often it is on the air. (Voice without a
+  squelch code, such as airband, cannot be verified: type its frequency in.)
+- **Type in a frequency**: it is received, identified and decoded.
+- **Digital voice**: P25 Phase 1 and 2 (and following the calls of a trunked
+  system), DMR, NXDN, D-STAR, System Fusion, dPMR, M17, X2-TDMA, EDACS/ProVoice
+  (AMBE+2 voice, see *Voice codecs* below)
+- **Data**: POCSAG and FLEX pagers, AIS, ACARS, packet radio, EAS alerts,
+  MDC-1200, RDS, 433/915 MHz sensors
+- **APRS, ADS-B, Meshtastic and MeshCore** with positions on an offline map
+- **Analog**: NBFM, FM broadcast, AM
 
-![SDR Scanner screenshot](screenshots/screenshot-1.png)
+It is **receive only**, keeps everything in a local SQLite database and
+**works completely offline**. Encrypted signals are not decrypted: encrypted
+voice stays muted, and only what is sent in the clear is shown. Laws on
+listening to pagers and other private messages differ by country; check yours.
 
-Works with any RTL2832U-based dongle with an **R820T, R820T2, or R828D**
-tuner chip — the overwhelming majority of RTL-SDR dongles in the wild,
-including plain RTL-SDR (V3/V4) and the Nooelec NESDR family. Only one
-device is used at a time, by design.
+## Screenshots
 
-## Features
+![Following the calls of a P25 trunked system](docs/screenshots/p25-trunking.png)
+*A P25 control channel, its talkgroups, and the calls followed on a second dongle.*
 
-- **Grouped scanning.** Frequencies within 2.4MHz of each other are captured
-  together in a single wideband tune, and checked for squelch break
-  *simultaneously* via a per-channel digital mixer/filter/decimator chain —
-  much faster than physically retuning the dongle for every entry in the
-  list, since one capture can cover many channels at once.
-- **FM / NFM / AM**, with per-frequency squelch — either live auto-squelch
-  (which self-adjusts: tightens if it detects chatter/static breaking
-  through, loosens during long quiet stretches to try to catch weaker
-  signals) or a fixed value from a one-shot **Auto Tune** noise-floor
-  measurement.
-- **Mains-hum notch filter** — cascaded 50/60Hz (+ harmonics) notch applied
-  to demodulated audio, for hum coupled in electrically via USB power/ground
-  rather than part of the received signal.
-- **Explore mode** — sweep between two frequencies at a custom step, reusing
-  the same grouped capture engine.
-- **Scanner-style LCD readout** and a live **dBFS signal strip chart**, both
-  decoupled from the scan/demod thread (their own repaint timers) so a busy
-  display never slows down actual scanning. Toggle either on/off from the
-  View menu.
-- **Activity log** — one row per completed transmission (time, frequency,
-  label, duration), across *every* channel in the currently-tuned capture
-  group, not just whichever one is on screen.
-- The frequency table **highlights the active row** during a live call, and
-  supports Select All / Deselect All.
-- **Detect / Connect / Disconnect** device flow: auto-detects on launch;
-  Detect reappears any time you're disconnected, so swapping to a different
-  SDR is just Disconnect → Detect → pick from the list → Connect.
-- Frequency list persists automatically (JSON, autoloads on startup), plus
-  CSV/JSON export and JSON import.
+![ADS-B aircraft in the log and on the map](docs/screenshots/adsb-log-map.png)
+*ADS-B aircraft in the log and on the map.*
 
-## Installing
+![APRS stations on the offline map](docs/screenshots/aprs.png)
+*APRS stations on the offline map, with aircraft from a second dongle.*
 
-Pre-built, self-contained packages (vendored Java runtime included — nothing
-to install first) are published on the
-[Releases page](https://github.com/JamesBurnettNET/SDR-Scanner/releases)
-for every tagged version (`v*.*.*`):
+## The window
 
-| Platform | Package |
-| --- | --- |
-| Linux x86_64 | `sdr-scanner-<version>-linux-x86_64.zip` |
-| Linux ARM64 (Raspberry Pi) | `sdr-scanner-<version>-linux-aarch64.zip` |
-| macOS Apple Silicon | `sdr-scanner-<version>-osx-aarch64.zip` |
-| Windows x86_64 | `sdr-scanner-<version>-windows-x86_64.zip` |
+The window has two columns; drag the divider between them. On the right is the
+**map** (offline), always in view: stations, aircraft, nodes and radios that
+sent their position. **Offline** is the built-in map; **OpenMap** loads
+OpenStreetMap with streets from the internet (their server then sees which area
+you look at). On the left are the tabs:
 
-Unzip anywhere and run `start.sh` (Linux/macOS) or `start.bat` (Windows) —
-each zip bundles its own Java runtime, so there's nothing else to install.
-On Windows, each RTL-SDR dongle still needs a one-time WinUSB driver bind
-via [Zadig](https://zadig.akeo.ie/).
+| Tab | What it shows |
+|---|---|
+| **Sweep** | The sweep and the list of everything found or typed in. Double-click a hit to open it. *Mark all as known* makes later finds stand out as new; *Learn my noise* ignores what the dongle itself produces. |
+| **Contacts** | Each station, aircraft, node or radio once. Includes the offline aircraft lookup. |
+| **Log** | Every decoded packet, call and message. Export to CSV or JSON Lines. |
+| *a tab per signal* | Spectrum and waterfall (click to tune, Ctrl+click for a new tab, wheel to zoom where the mouse is), sound, recording, and the views that suit the signal: calls, talkgroups and radios for voice systems, messages, sensors, or the list of transmissions. |
 
-### RTL-SDR USB access (Linux)
+The mouse works the same way in the spectrum of the APRS, Meshtastic and MeshCore
+tabs. A click there changes the receiver's frequency in Settings too, and *Back
+to …* returns to the one before. In the US band, Meshtastic goes to the nearest
+of its channels. ADS-B can be zoomed, but is always on 1090 MHz.
 
-Same as any other RTL-SDR tool: you may need udev rules / `plugdev` group
-membership for non-root USB access, and the kernel's competing DVB driver
-(`dvb_usb_rtl28xxu`) blacklisted if it grabs the device first.
+**Control channels** of trunked systems are marked *Control* in the list once what
+they send proves it: P25 (Phase 1 control channels, which Phase 2 systems use
+too), DMR Tier III and Connect Plus, NXDN and EDACS. The *Control* filter shows
+only those. Nothing in an analog net tells its net control station apart:
+right-click it and choose *Mark as control*.
 
-## Building from source
+The dot on a signal's tab: green = something is on the air now, teal =
+listening, grey = waiting for a dongle.
 
-Requires only a JDK (the Gradle toolchain plugin auto-provisions a Bellsoft
-Liberica JDK 21 if one isn't already available):
+## One dongle or several
 
-```bash
-./gradlew run          # launch the app
-./gradlew test          # unit tests
-./gradlew build          # build + test
+A dongle takes in about 2 MHz at a time, so **one dongle receives and decodes
+any number of signals at once if they lie within about 1.6 MHz**. Beyond that:
+
+- With **one dongle**, the signal in front (and whatever fits beside it) is on
+  air and the others wait, or take turns (*Dongles… → Take turns*). A sweep and
+  listening exclude each other: the one you asked for last goes ahead.
+- **A sweep uses every free dongle**: one goes over the range again and again
+  (the orange line), and the others verify what it finds (green boxes), from a
+  queue. *Sweep with* picks the dongle that sweeps and *Verify with* the one or
+  more that verify. A sweep uses **only the dongles you pick**, even if others are
+  free, and takes them if they are in use. With *Sweep with* picked and *Verify
+  with* on *Automatic*, that one dongle does both in turn.
+- **The dongle drop-down** beside *Start sweep* and in every tab shows the dongle
+  in use and switches to another. *Automatic* takes any that is free.
+- With **more dongles**, signals far apart, a sweep, and the control channel
+  and the voice channel of a trunked system each get their own.
+- **Following P25 calls with a second dongle**: tick *Follow calls* on the control
+  channel's tab and pick a *Dongle for the calls* below it. The control channel
+  stays on its own dongle, and the other one goes from call to call. It is kept
+  for that until *Follow calls* is unticked or *Automatic* is picked.
+- APRS, ADS-B, ... use a dongle too. A signal takes a free dongle first; if
+  there is none, the receiver is paused and goes back on air afterwards.
+
+## Dongles on other computers
+
+`remote-sdr` lends the dongles of one computer to sdrint on another. They then
+appear among sdrint's own and are used in the same way: tuned, swept, given to a
+tab. sdrint can use both kinds at once.
+
+<img src="docs/screenshots/dongles.png" alt="The Dongles window with a dongle plugged in and one from another computer" width="420">
+
+1. On the computer with the dongle, start `remote-sdr` (`remote-sdr.exe` on
+   Windows; a dongle there needs its driver as described below). To have it run
+   always:
+   - Windows, in a terminal opened as administrator:
+     `remote-sdr --install --password something-long` (`--uninstall` removes it)
+   - Linux: `sudo systemctl enable --now remote-sdr`
+2. In sdrint, press *Dongles…*, *Add* under *Remote receivers*, type the name or
+   IP address of that computer, and *OK*.
+
+The dongle is only opened while sdrint receives from it, and one sdrint at a time
+has it. The samples are sent as they are: 5 Mbit/s for a narrow receiver and up
+to 40 Mbit/s for a wide one, so use a cable or good Wi-Fi.
+
+Options are `--port` (47800), `--password`, `--bind` and `--name`, or the same
+in the settings file, one per line as `password=...`: `/etc/remote-sdr.conf` on
+Linux (keep it from others with `sudo chown root:plugdev /etc/remote-sdr.conf;
+sudo chmod 640 /etc/remote-sdr.conf`), `C:\ProgramData\remote-sdr\remote-sdr.conf`
+on Windows. Without a password, everyone who can reach the computer can use its
+dongles. The password itself is not sent, but nothing is encrypted: over the
+internet, use a VPN.
+
+For a computer without a desktop, such as a Raspberry Pi, build only this
+program: `cmake -S . -B build -DSDRINT_REMOTE_ONLY=ON` needs no more of Qt than
+`qt6-base-dev`.
+
+## Decoders
+
+Everything is inside sdrint: it needs no other program and starts none.
+### Voice codecs
+
+DMR, NXDN, dPMR, Yaesu System Fusion, X2-TDMA and P25 Phase 2 use the AMBE+2
+voice codec, which may be covered by patents where you live. sdrint does not
+include it: their calls, talkgroups, radio IDs and positions are shown, but
+the voice is silent. *Settings → Voice codecs* downloads the decoder's source
+code from the separate [cmbe](https://github.com/JamesBurnettZ/cmbe) repository
+(release 0.10.0), or takes a copy you have,
+and compiles it on your computer with sdrint's own small language, SCL (see
+[docs/scl.md](docs/scl.md)). Check the patent situation where you live first.
+P25 Phase 1, ProVoice and D-STAR voice need nothing.
+
+Digital voice is decoded by [dsd-fme](https://github.com/lwvmobile/dsd-fme)
+with mbelib and codec2, sensors and remotes by
+[rtl_433](https://github.com/merbanan/rtl_433), and the dongles are driven by
+librtlsdr and libusb. Their source is in `third_party/` and they are compiled
+into sdrint; `THIRD_PARTY_NOTICES` names their authors and licenses. The other
+decoders are sdrint's own.
+
+**Themes:** *View → Theme* or Settings: **System** (follows the operating
+system's dark/light setting, and changes with it), **Dark** or **Light**.
+
+## Install
+
+Download the package for your system from the
+[Releases](../../releases) page, or build it yourself (below).
+
+### Windows
+
+Unzip `sdrint-<version>-windows-x64.zip` and run `sdrint.exe`. It is a single
+file with everything inside. `remote-sdr.exe` is only for lending dongles to
+another computer (above); the other files are only to read.
+
+RTL-SDR dongles need the **WinUSB driver** once: run
+[Zadig](https://zadig.akeo.ie/), choose *Options → List All Devices*, select
+*Bulk-In, Interface (Interface 0)* (or *RTL2838UHIDIR*), pick **WinUSB** and
+press *Replace Driver*. Every RTL-SDR program on Windows needs this.
+
+### macOS
+
+Open `sdrint-<version>-macos-arm64.dmg` (macOS 12 or newer, Apple Silicon) and drag sdrint to Applications. The first
+time, right-click the app and choose *Open* (the build is not notarised).
+No driver is needed.
+
+### Linux
+
+Install the package for your distribution from the Releases page:
+
+```
+sudo apt install ./sdrint_<version>_debian13_amd64.deb       # Debian 13
+sudo apt install ./sdrint_<version>_ubuntu24.04_amd64.deb    # Ubuntu 24.04 and newer
+sudo dnf install ./sdrint-<version>-1.fc41.x86_64.rpm        # Fedora
 ```
 
-### Building a release package locally
+The package also sets up the dongles, so they work right away without a
+reboot or re-plugging:
 
-`./gradlew runtimeZipCurrent`-style local iteration uses whatever JDK is
-running Gradle. For an actual distributable release image (downloads a
-Bellsoft Liberica JDK for the target platform, jlinks a self-contained
-runtime, and adds `start.sh`/`start.bat`):
+- a **udev rule** (`/usr/lib/udev/rules.d/60-sdrint-rtlsdr.rules`) that gives
+  RTL-SDR dongles to the user logged in at the desktop and to group
+  `plugdev` (created if the distribution has none);
+- a **blacklist for the DVB-T TV driver** (`/usr/lib/modprobe.d/sdrint-blacklist-dvb.conf`),
+  which would otherwise grab the dongles; it is unloaded right away if it can be.
 
-```bash
-./gradlew runtimeZipLinuxX64      # Linux x86_64
-./gradlew runtimeZipLinuxArm64    # Linux ARM64 (Raspberry Pi)
-./gradlew runtimeZipMacosArm64    # macOS Apple Silicon
-./gradlew runtimeZipWindowsX64    # Windows x86_64
+Built from source instead? Install the two files by hand once:
+
+```
+sudo install -m 644 packaging/linux/60-sdrint-rtlsdr.rules /etc/udev/rules.d/
+sudo install -m 644 packaging/linux/sdrint-blacklist-dvb.conf /etc/modprobe.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=usb --action=add
+sudo modprobe -r rtl2832_sdr dvb_usb_rtl28xxu rtl2832
 ```
 
-Each produces a zip under `build/release/`. These are deliberately kept as
-separate Gradle tasks/invocations rather than one task targeting all 4
-platforms at once — the `org.beryx.runtime` plugin doesn't reliably support
-mixing a Windows target with non-Windows targets in the same invocation.
+## SDR detection and problems
 
-## Architecture notes
+sdrint looks for dongles every two seconds, so a dongle can be plugged in or
+out at any time. Each new dongle is opened once to check it; the result is
+shown in a banner, the status bar and *Dongles…*.
 
-- **Grouping**: frequencies are greedily clustered into capture groups
-  spanning at most ~2MHz (leaving margin inside the RTL-SDR's 2.4Msps
-  capture window for filter roll-off), each tuned once and checked for
-  activity on every member frequency from the same capture.
-- **Channelizer**: per-channel complex NCO mixer + two-stage FIR
-  decimation (2.4Msps → 240kHz → 48kHz), independent of RF offset within
-  the group.
-- **USB/tuner access**: talks to the RTL2832U and R820T/R820T2/R828D tuner
-  chips directly over USB via [usb4java](https://github.com/usb4java)
-  (adapted from sdrtrunk's tuner layer) — no `librtlsdr` C library
-  dependency, so nothing needs to be installed or vendored per-platform for
-  device access.
-- **Threading**: the device's USB event-pump thread drives the scan engine's
-  per-block callback directly (asynchronous, non-blocking `startStreaming`);
-  group-switch retunes are dispatched to a small dedicated executor rather
-  than issued inline, to avoid a synchronous USB control transfer
-  re-entering the same thread that's actively dispatching USB transfer
-  callbacks. The LCD and signal chart poll a lock-free snapshot
-  (`AtomicReference`) on their own fixed-rate Swing timers, fully decoupled
-  from the scan thread.
+| Shown | Meaning and fix |
+|---|---|
+| **No SDR found** | Nothing RTL-SDR-like is on the USB bus. Try another port, cable or a powered hub. On Windows, install the WinUSB driver with Zadig (above). |
+| **permission denied** | Linux: the udev rule is missing (built from source?). Install it as shown above; no re-plug needed. |
+| **in use by another program** | `rtl_tcp`, `rtl_433`, `dump1090`, SDR#, SDR++, gqrx, ... has it open. Close that program or give it another dongle. |
+| **DVB-T kernel driver** | Linux: the TV driver holds the dongle and could not be detached. Re-plug it, or blacklist `dvb_usb_rtl28xxu`. |
+| **no supported tuner chip answered** | A faulty dongle, too little USB power (use a powered hub), or a stick with a tuner librtlsdr does not know. Supported are the R820T, R820T2, R860, R828D, E4000, FC0012, FC0013 and FC2580. |
+| **does not respond** | USB trouble. Re-plug it, or try another port, cable or hub. |
+| **too slow** (warning) | Connected at USB 1.1 speed. Use a USB 2.0/3 port. |
+| **not supported** | A HackRF, Airspy, SDRplay, LimeSDR, PlutoSDR, USRP, bladeRF or FUNcube: listed so you know it was seen, but sdrint works with RTL-SDR (RTL2832U) dongles only. |
 
-## Credits & acknowledgments
+A receiver whose dongle fails while running shows the error in its tab and
+offers **Resume** when the dongle is back.
 
-- [**sdrtrunk**](https://github.com/DSheirer/sdrtrunk) (GPLv3) — this
-  project's USB/RTL2832/R820T tuner access layer and vendored-JDK release
-  packaging approach (`org.beryx.runtime` + downloaded Bellsoft Liberica
-  JDKs) are adapted directly from sdrtrunk's build.
+No dongle? `sdrint --simulate` (optionally `--dongles 2`) runs with
+simulated stations, aircraft, mesh nodes and dongles.
+
+## Data folder
+
+Settings (`sdrint.ini`), the database (`sdrint.sqlite`), the hit list
+(`hits.json`), radio settings (`radio.json`) and the optional downloads are kept in:
+
+| | |
+|---|---|
+| Linux | `~/.local/share/sdrint` |
+| Windows | `%LOCALAPPDATA%\sdrint` |
+| macOS | `~/Library/Application Support/sdrint` |
+
+`--data-dir <folder>` uses another folder. A file named `portable.txt` next
+to the executable keeps everything in the executable's folder (portable
+mode, e.g. on a USB stick).
+
+## Online extras (optional)
+
+All off by default; sdrint never goes online on its own.
+
+- **OpenMap:** OpenStreetMap instead of the built-in map. Tiles seen are kept
+  for a week in the data folder.
+- **ntfy alerts:** a push notification (via [ntfy](https://ntfy.sh) or your
+  own ntfy server) when military aircraft or helicopters are heard.
+- **Worldwide aircraft database:** about 650,000 civil and military aircraft
+  from every country (registration, ICAO type, operator, military flag), from
+  [ADS-B Exchange](https://www.adsbexchange.com/data/) (or the
+  [tar1090-db](https://github.com/wiedehopf/tar1090-db) copy). About 16 MB is
+  downloaded once; after that it works offline. On a computer without
+  internet, download `basic-ac-db.json.gz` elsewhere and use **Settings →
+  Aircraft database → Import from file**. Its terms do not allow it to be
+  shipped with sdrint; it is for personal, non-commercial use.
+- **Airports update:** the current [OurAirports](https://ourairports.com/data/)
+  data. A copy is built in, so the airport layers work without it.
+
+Owners who are private persons are not stored from any source; companies,
+organisations and governments are.
+
+## Building
+
+Requirements: CMake 3.21+, a C++17 compiler, **Qt 6.4 or newer** (Core, Gui,
+Widgets, Network, Sql, Multimedia; release builds use Qt 6.8 LTS), OpenSSL
+(libcrypto) and zlib. The decoders,
+librtlsdr and libusb are included in `third_party/` and built automatically. The build works offline.
+
+On Qt 6.4 (Ubuntu 24.04, Debian 12) everything works, but the *System*
+theme cannot ask the OS for its dark/light setting and guesses it from the
+desktop palette at start-up instead.
+
+**Debian / Ubuntu**
+
+```
+sudo apt install build-essential cmake ninja-build qt6-base-dev qt6-multimedia-dev \
+     libqt6sql6-sqlite libssl-dev zlib1g-dev
+cmake -S . -B build -G Ninja
+cmake --build build
+ctest --test-dir build
+./build/app/sdrint --simulate
+```
+
+**The Debian 13 package:** `packaging/linux/build-deb.sh` builds it in a clean
+Debian 13 container (needs docker) and puts it in `dist/`.
+
+**Fedora:** `sudo dnf install cmake ninja-build gcc-c++ qt6-qtbase-devel qt6-qtmultimedia-devel openssl-devel zlib-devel`
+
+**Windows:** built with MinGW-w64 (dsd-fme needs GCC or Clang), on Linux:
+`packaging/windows/cross-build.sh` names what it needs, builds the program and
+packs it. `packaging/windows/build-static-qt.sh` first builds the static Qt that
+makes `sdrint.exe` a single file.
+
+**macOS** (Homebrew; the release build uses a static OpenSSL from vcpkg
+instead, so that it runs on macOS 12):
+
+```
+brew install cmake ninja qt openssl@3
+cmake -S . -B build -G Ninja -DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3)
+cmake --build build
+open build/app/sdrint.app
+```
+
+GitHub Actions (`.github/workflows/build.yml`) builds and tests Debian 13,
+Ubuntu 24.04 (Qt 6.4), Fedora, Windows and macOS and makes the packages. A
+Linux package can also be made locally: configure with
+`-DCMAKE_INSTALL_PREFIX=/usr`, build, then `cd build && cpack -G DEB` (or
+`-G RPM`).
+
+### Versions and releases
+
+The version comes from git tags (`cmake/SdrintVersion.cmake`); nothing in
+the source needs editing for a release. Tag and push:
+
+```
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+GitHub Actions then builds everything as version 1.2.3 (the app, the
+Windows version resource, the macOS bundle, the package names) and publishes
+a GitHub release with all packages and their SHA-256 checksums. A tag with a
+suffix (`v1.3.0-rc1`) makes a pre-release. Builds between tags are numbered
+after the latest tag (`1.2.3+5.gabc1234`); before the first tag they are
+0.2.0. `-DSDRINT_VERSION=1.2.3` sets the version by hand.
+
+## Command-line options
+
+| Option | |
+|---|---|
+| `--simulate` | simulated stations, aircraft, nodes and dongles (no hardware) |
+| `--dongles <n>` | number of simulated dongles (with `--simulate`) |
+| `--data-dir <dir>` | where settings and the database are kept |
+| `--tune <list>` | open these frequencies in MHz, e.g. `--tune 460.45,460.175` |
+| `--sweep <range>` | sweep this range in MHz, e.g. `--sweep 450-470` |
+| `--page <page>` | open a page at start (`sweep`, `contacts`, `log`, `settings`, `aprs`, `adsb`, `mesh`, `meshcore`) |
+| `--theme <theme>` | `system`, `dark` or `light` for this run |
+| `--make-airports <dir>` | maintainers: convert OurAirports' `airports.csv` and `runways.csv` in `<dir>` to `airports.json`, then copy it to `resources/airports/` |
+
+## How it is built
+
+```
+app/         the desktop application (Qt Widgets): window, hits, signal and
+             receiver tabs, spectrum and map widgets, sound
+engine/      the SDRInt receive engine: DSP, decoders, dongles (detection and
+             checks in engine/device), collectors, database, simulator, base
+             map, signals and sweeps (engine/radio, engine/decode), and the optional online services (engine/services)
+remote/      remote-sdr, which lends dongles to sdrint on other computers
+tests/       engine tests (Qt Test), run against the simulator
+tools/       sdrint-probe: the signal engine on the command line
+packaging/   Linux desktop file and udev rule, Windows icon and version
+             resource, macOS Info.plist, icon and vcpkg triplet
+cmake/       the version, from git tags
+resources/   built-in data: base map, FAA registry, airports, icons
+third_party/ dsd-fme, mbelib, codec2, rtl_433, librtlsdr and libusb, compiled
+             into sdrint; see THIRD_PARTY_SOURCES
+```
 
 ## License
 
-GPLv3 — see [LICENSE](LICENSE).
+GPL-3.0-or-later. Third-party code and data: see `THIRD_PARTY_NOTICES`.
