@@ -1450,6 +1450,7 @@ void RadioManager::startCall(Sig& parent, const decode::P25Grant& g, qint64 now)
     c->mode = Mode::Nfm;
     c->call = g;
     c->callSince = now;
+    c->firstTalk = 0;
     c->quality = -1;
     c->active = true;
     ++s->calls;
@@ -1534,12 +1535,16 @@ void RadioManager::tick()
                 s->quality = s->dec->statusJson().value(QStringLiteral("quality")).toInt(s->quality);
             Sig* p = sig(s->parent);
             const qint64 talk = s->dec->talkAt(), ended = s->dec->endedAt();
+            if (!s->firstTalk && talk >= s->callSince)
+                s->firstTalk = talk;
             const bool others = p && !p->waiting.isEmpty();   // sooner when another call waits
             if (s->dec->encryptedNow() && now - s->callSince > 800) {
                 if (p)
                     p->skip[s->call.target] = now + 5 * 60000;
                 endFollow(*s, QStringLiteral("encrypted"));
-            } else if (talk >= s->callSince && ended >= s->callSince && ended + 1000 >= talk && now >= ended + 300) {
+            } else if (s->firstTalk && ended >= s->firstTalk && ended + 1000 >= talk && now >= ended + 300) {
+                // only an end said after its voice began: a channel tuned to
+                // may still be ending the transmission before
                 endFollow(*s, QStringLiteral("the voice channel said so"));   // and nobody talked again since
             } else if (now > std::max(s->callSince + (others ? 2500 : 4000), talk + (others ? 1200 : 2500))) {
                 // it is over, or cannot be received

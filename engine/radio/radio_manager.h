@@ -170,6 +170,7 @@ private:
         decode::P25Grant call;
         int quality = -1;          // percent of the call received intact; kept when it is over
         qint64 callSince = 0;
+        qint64 firstTalk = 0;      // a followed call: when its voice was first heard; 0: not yet
         int calls = 0;
         QHash<quint32, qint64> skip;   // talkgroups found to be encrypted -> until
         struct Waiting {
