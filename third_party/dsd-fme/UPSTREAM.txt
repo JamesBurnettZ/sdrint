@@ -1,0 +1,27 @@
+Project:   dsd-fme (Digital Speech Decoder, Florida Man Edition)
+Version:   release 20260715, commit 69d31151dd2d634cdc02aac4bff0e2a12c756ddb
+Source:    https://github.com/lwvmobile/dsd-fme
+License:   ISC (see COPYRIGHT and README.md). Some files carry their own
+           notice, all usable under GPL-3.0-or-later: fec.c (GPL-3), rs-12-9.c
+           and nxdn_const.h (GPL-3.0-or-later), p25p1_check_nid.cpp and the
+           ISCH table in ez.cpp (from OP25, GPL-3.0-or-later), ezpwd/ (GPL-3.0-
+           or-later / LGPL).
+Compiled into sdrint by third_party/CMakeLists.txt together with
+third_party/dsd-fme-glue, which supplies its input, output and log.
+
+Changed for sdrint:
+ - Left out: the program's options and help (dsd_main.c), the terminal
+   (dsd_ncurses_*.c), sound devices (pa_devs.c, pulse_devices.c), RTL-SDR
+   input (rtl_sdr_fm.cpp), rigctl, TCP and UDP (dsd_rigctl.c), the serial port
+   (dsd_serial.c) and the import of lists and keys (dsd_import.c).
+ - Left out because they are under GPL version 2 only, which does not allow
+   combining them with sdrint: dstar_header.c/.h, descramble.h, fcs.h. The
+   COPYRIGHT file still names them. dsd-fme-glue/dstar_header.c is sdrint's own
+   implementation of the D-STAR header.
+ - Variables that keep the state of a decoder are thread-local (SDRINT_TLS), so
+   that several run at once.
+ - The list of talkgroups is limited to 8192 entries instead of reserving
+   1.8 GB, and the arrays of edacs-bch3.c have the size the code needs.
+ - edacs-fme.c: analog calls are read from sdrint's input and given out at
+   8 kHz. dsd_misc.c: raw_rms() does not overflow where long has 32 bits.
+ - dmr_pdu.c: radio positions with dates after 2026 are accepted.

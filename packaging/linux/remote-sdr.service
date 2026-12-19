@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Lends this computer's RTL-SDR dongles to sdrint on others. Not on by default:
+#   sudo systemctl enable --now remote-sdr
+# Settings: /etc/remote-sdr.conf (see the README).
+[Unit]
+Description=remote-sdr, RTL-SDR dongles for sdrint on other computers
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/remote-sdr
+Restart=on-failure
+RestartSec=5
+DynamicUser=yes
+SupplementaryGroups=plugdev
+ProtectHome=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

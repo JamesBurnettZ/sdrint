@@ -1,0 +1,2 @@
+# Keep every file byte-exact (vendored sources have recorded checksums).
+* -text

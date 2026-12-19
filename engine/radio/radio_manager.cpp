@@ -1,0 +1,1438 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 SDRInt contributors
+#include "radio/radio_manager.h"
+
+#include "collectors/monitor_controller.h"
+
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSaveFile>
+#include <QThread>
+#include <algorithm>
+#include <cmath>
+
+namespace sdrint::radio {
+
+namespace {
+constexpr int kIdentifyPerPass = 12;
+constexpr qint64 kChannelMs = 5000;    // and listened to this much longer, to see whether it is a control channel
+constexpr qint64 kSureMs = 3000;       // recognised as the same thing this long: verified
+constexpr int kPatience = 3;           // what looks promising is listened to this many times longer
+constexpr int kMaxTries = 5;                  // in a row ...
+constexpr qint64 kTryAgainMs = 5 * 60000;     // ... then only this often
+qint64 nowMs() { return QDateTime::currentMSecsSinceEpoch(); }
+QString mhz(double hz) { return QString::number(hz / 1e6, 'f', 4); }
+} // namespace
+
+QJsonObject SweepConfig::toJson() const
+{
+    QJsonArray r;
+    for (const auto& p : ranges)
+        r.append(QJsonArray{p.first, p.second});
+    return {{QStringLiteral("ranges"), r}, {QStringLiteral("thresholdDb"), thresholdDb}, {QStringLiteral("dwellMs"), dwellMs},
+            {QStringLiteral("continuous"), continuous}, {QStringLiteral("identify"), identify},
+            {QStringLiteral("checkSec"), identifySec}};
+}
+
+SweepConfig SweepConfig::fromJson(const QJsonObject& o)
+{
+    SweepConfig c;
+    for (const QJsonValue& v : o.value(QStringLiteral("ranges")).toArray()) {
+        const QJsonArray a = v.toArray();
+        if (validFrequency(a.at(0).toDouble()) && validFrequency(a.at(1).toDouble()))
+            c.ranges.append({a.at(0).toDouble(), a.at(1).toDouble()});
+    }
+    c.thresholdDb = std::clamp(o.value(QStringLiteral("thresholdDb")).toDouble(10), 4.0, 40.0);
+    c.dwellMs = std::clamp(o.value(QStringLiteral("dwellMs")).toInt(60), 20, 2000);
+    c.continuous = o.value(QStringLiteral("continuous")).toBool(true);
+    c.identify = o.value(QStringLiteral("identify")).toBool(true);
+    c.identifySec = std::clamp(o.value(QStringLiteral("checkSec")).toInt(15), 5, 120);
+    return c;
+}
+
+QJsonObject RadioManager::Config::toJson() const
+{
+    QJsonObject p;
+    for (auto it = ppm.cbegin(); it != ppm.cend(); ++it)
+        if (it.value())
+            p[it.key()] = it.value();
+    return {{QStringLiteral("deviceId"), deviceId}, {QStringLiteral("gainTenths"), gainTenths}, {QStringLiteral("ppm"), p},
+            {QStringLiteral("squelchDb"), squelchDb}, {QStringLiteral("turnsSec"), turnsSec}};
+}
+
+RadioManager::Config RadioManager::Config::fromJson(const QJsonObject& o)
+{
+    Config c;
+    c.deviceId = o.value(QStringLiteral("deviceId")).toString().left(128);
+    c.gainTenths = std::clamp(o.value(QStringLiteral("gainTenths")).toInt(-1), -1, 500);
+    const QJsonObject p = o.value(QStringLiteral("ppm")).toObject();
+    for (auto it = p.begin(); it != p.end(); ++it)
+        c.ppm[it.key()] = std::clamp(it.value().toInt(), -200, 200);
+    c.squelchDb = std::clamp(o.value(QStringLiteral("squelchDb")).toDouble(6), 2.0, 40.0);
+    c.turnsSec = std::clamp(o.value(QStringLiteral("turnsSec")).toInt(0), 0, 600);
+    return c;
+}
+
+RadioManager::RadioManager(device::DeviceArbiter* arbiter, MonitorController* controller, dsp::SpectrumBus* bus, QObject* parent)
+    : QObject(parent), m_arb(arbiter), m_ctl(controller), m_bus(bus), m_hits(new HitList(this))
+{
+    m_sweepCfg.ranges = {{450e6, 470e6}};
+    m_replan.setSingleShot(true);
+    m_replan.setInterval(0);
+    connect(&m_replan, &QTimer::timeout, this, &RadioManager::replan);
+    m_tick.setInterval(250);
+    connect(&m_tick, &QTimer::timeout, this, &RadioManager::tick);
+    m_tick.start();
+    connect(&m_turn, &QTimer::timeout, this, [this] {
+        ++m_turnOffset;
+        replan();
+    });
+    connect(m_arb, &device::DeviceArbiter::stateChanged, this, &RadioManager::onOwnerState);
+    connect(m_ctl, &MonitorController::changed, this, &RadioManager::replanSoon);
+}
+
+RadioManager::~RadioManager() { shutdown(); }
+
+// ------------------------------------------------------------ storage
+
+void RadioManager::load(const QString& dir)
+{
+    m_dir = dir;
+    QFile f(QDir(dir).filePath(QStringLiteral("radio.json")));
+    if (f.open(QIODevice::ReadOnly)) {
+        const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+        m_cfg = Config::fromJson(o.value(QStringLiteral("config")).toObject());
+        for (const QJsonValue& v : o.value(QStringLiteral("sweepDevices")).toArray())
+            m_sweepDevices << v.toString();
+        if (const QString one = o.value(QStringLiteral("sweepDevice")).toString(); !one.isEmpty())   // earlier versions
+            m_sweepDevices = {one};
+        const SweepConfig s = SweepConfig::fromJson(o.value(QStringLiteral("sweep")).toObject());
+        if (!s.ranges.isEmpty())
+            m_sweepCfg = s;
+    }
+    m_hits->load(QDir(dir).filePath(QStringLiteral("hits.json")));
+}
+
+void RadioManager::save() const
+{
+    if (m_dir.isEmpty())
+        return;
+    QSaveFile f(QDir(m_dir).filePath(QStringLiteral("radio.json")));
+    if (f.open(QIODevice::WriteOnly)) {
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("config"), m_cfg.toJson()},
+                                          {QStringLiteral("sweep"), m_sweepCfg.toJson()},
+                                          {QStringLiteral("sweepDevices"), QJsonArray::fromStringList(m_sweepDevices)}}).toJson());
+        f.commit();
+    }
+}
+
+void RadioManager::shutdown()
+{
+    if (m_down)
+        return;
+    m_down = true;
+    m_tick.stop();
+    m_turn.stop();
+    m_replan.stop();
+    m_hits->save();
+    save();
+    for (const auto& rx : std::as_const(m_rx)) {
+        rx->sink->disconnect(this);
+        m_arb->stop(rx->owner);
+    }
+    for (const auto& s : std::as_const(m_sigs))
+        if (s->dec)
+            s->dec->stop();
+    for (const auto& rx : std::as_const(m_rx))
+        endSweepOn(*rx);
+}
+
+void RadioManager::setConfig(const Config& c)
+{
+    const bool restart = c.gainTenths != m_cfg.gainTenths || c.ppm != m_cfg.ppm;
+    m_cfg = c;
+    save();
+    if (restart)
+        for (const auto& rx : std::as_const(m_rx))
+            rx->running = false;   // opened again with the new settings
+    replanSoon();
+    emit changed();
+}
+
+// ------------------------------------------------------------ signals
+
+RadioManager::Sig* RadioManager::sig(quint64 id)
+{
+    auto it = m_sigs.find(id);
+    return it == m_sigs.end() ? nullptr : it->get();
+}
+
+const RadioManager::Sig* RadioManager::sig(quint64 id) const
+{
+    auto it = m_sigs.find(id);
+    return it == m_sigs.end() ? nullptr : it->get();
+}
+
+RadioManager::Rx* RadioManager::rxOf(quint64 id) const
+{
+    for (const auto& rx : m_rx)
+        if (!rx->sweep && rx->ids.contains(id))
+            return rx.get();
+    return nullptr;
+}
+
+QList<RadioManager::Rx*> RadioManager::sweepers() const
+{
+    QList<Rx*> out;
+    for (const auto& rx : m_rx)
+        if (rx->sweep)
+            out.append(rx.get());
+    return out;
+}
+
+void RadioManager::hookDecoder(Sig* s)
+{
+    s->dec = new decode::Decoder(this);
+    const quint64 id = s->id;
+    if (s->parent)
+        s->dec->setProfile(decode::Decoder::Profile::P25);
+    connect(s->dec, &decode::Decoder::audio, this, [this, id](const QByteArray& pcm) {
+        const Sig* s = sig(id);
+        if (!s)
+            return;
+        const quint64 top = s->parent ? s->parent : id;
+        emit signalAudio(top, pcm);
+        if (top == m_focus)
+            emit audio(pcm);
+    });
+    connect(s->dec, &decode::Decoder::position, this, &RadioManager::event);
+    connect(s->dec, &decode::Decoder::heard, this, &RadioManager::event);
+    connect(s->dec, &decode::Decoder::granted, this, [this, id](const decode::P25Grant& g) { onGrant(id, g); });
+    s->dec->start();
+}
+
+quint64 RadioManager::open(double hz, Mode mode)
+{
+    if (!validFrequency(hz))
+        return 0;
+    for (const quint64 id : std::as_const(m_order))
+        if (std::fabs(m_sigs[id]->freqHz - hz) < 1) {
+            listen(id);
+            return id;
+        }
+    auto s = std::make_shared<Sig>();
+    s->id = m_next++;
+    s->freqHz = std::round(hz);
+    s->mode = mode;
+    s->squelchDb = m_cfg.squelchDb;
+    m_sigs.insert(s->id, s);
+    m_order.append(s->id);
+    hookDecoder(s.get());
+    m_focus = s->id;
+    m_yielded = false;
+    m_sweepFirst = false;
+    replanSoon();
+    return s->id;
+}
+
+void RadioManager::close(quint64 id)
+{
+    Sig* s = sig(id);
+    if (!s)
+        return;
+    if (Sig* c = sig(s->child)) {
+        c->dec->stop();
+        c->dec->deleteLater();
+        m_sigs.remove(s->child);
+    }
+    s->dec->stop();
+    s->dec->deleteLater();
+    m_sigs.remove(id);
+    m_order.removeAll(id);
+    if (m_focus == id)
+        m_focus = m_order.isEmpty() ? 0 : m_order.last();
+    if (m_order.isEmpty())
+        m_sweepFirst = true;
+    replanSoon();
+}
+
+void RadioManager::focus(quint64 id)
+{
+    if (id == m_focus || !m_sigs.contains(id))
+        return;
+    m_focus = id;
+    m_turnOffset = 0;
+    replanSoon();
+}
+
+void RadioManager::listen(quint64 id)
+{
+    if (!m_sigs.contains(id))
+        return;
+    m_focus = id;
+    m_yielded = false;
+    m_yieldedDevices.remove(m_sigs[id]->device);
+    m_sweepFirst = false;
+    for (const auto& rx : std::as_const(m_rx))
+        rx->retryAt = 0;
+    replanSoon();
+}
+
+QString RadioManager::chosenDevice(quint64 id) const { const Sig* s = sig(id); return s ? s->device : QString(); }
+
+void RadioManager::chooseDevice(quint64 id, const QString& dev)
+{
+    Sig* s = sig(id);
+    if (!s || s->device == dev)
+        return;
+    s->device = dev;
+    m_yieldedDevices.remove(dev);   // asked for: taken from whoever has it
+    m_yielded = false;
+    m_focus = id;
+    if (!dev.isEmpty() && sweepDevices().contains(dev))
+        m_sweepFirst = false;
+    replan();
+}
+
+void RadioManager::chooseSweepDevices(const QStringList& ids)
+{
+    if (ids == m_sweepDevices)
+        return;
+    m_sweepDevices = ids;
+    for (const QString& d : ids)
+        m_yieldedDevices.remove(d);
+    if (m_sweepOn) {
+        m_sweepFirst = true;
+        m_yielded = false;
+    }
+    save();
+    replan();
+}
+
+void RadioManager::chooseScanDevice(const QString& id)
+{
+    QStringList verify = chosenVerifyDevices();
+    verify.removeAll(id);
+    chooseSweepDevices(id.isEmpty() && verify.isEmpty() ? QStringList() : QStringList{id} + verify);
+}
+
+void RadioManager::chooseVerifyDevices(const QStringList& ids)
+{
+    const QString scan = chosenScanDevice();
+    QStringList verify = ids;
+    verify.removeAll(scan);
+    chooseSweepDevices(scan.isEmpty() && verify.isEmpty() ? QStringList() : QStringList{scan} + verify);
+}
+
+QStringList RadioManager::sweepDevices() const
+{
+    QStringList out;
+    for (const Rx* rx : sweepers())
+        out << rx->device;
+    return out;
+}
+
+QList<double> RadioManager::sweepChecks() const
+{
+    QList<double> out;
+    for (const Rx* rx : sweepers())
+        for (const auto& i : rx->sw.ident)
+            if (const Hit* h = m_hits->find(i->hit))
+                out << h->freqHz;
+    return out;
+}
+
+QList<double> RadioManager::sweepQueue() const
+{
+    QList<double> out;
+    for (const quint64 id : m_toIdentify)
+        if (const Hit* h = m_hits->find(id))
+            out << h->freqHz;
+    return out;
+}
+
+void RadioManager::retune(quint64 id, double hz, Mode mode)
+{
+    Sig* s = sig(id);
+    if (!s || !validFrequency(hz) || (s->freqHz == std::round(hz) && s->mode == mode))
+        return;
+    s->freqHz = std::round(hz);
+    s->mode = mode;
+    s->cls.reset();
+    replanSoon();
+}
+
+void RadioManager::setSquelch(quint64 id, bool on, double db)
+{
+    if (Sig* s = sig(id)) {
+        s->squelch = on;
+        s->squelchDb = std::clamp(db, 2.0, 40.0);
+        if (Rx* rx = rxOf(id))
+            applyChannels(*rx);
+    }
+}
+
+double RadioManager::frequency(quint64 id) const { const Sig* s = sig(id); return s ? s->freqHz : 0; }
+Mode RadioManager::mode(quint64 id) const { const Sig* s = sig(id); return s ? s->mode : Mode::Nfm; }
+decode::Decoder* RadioManager::decoder(quint64 id) const { const Sig* s = sig(id); return s ? s->dec : nullptr; }
+Modulation RadioManager::modulation(quint64 id) const { const Sig* s = sig(id); return s ? s->cls.result() : Modulation(); }
+
+bool RadioManager::squelch(quint64 id, double* db) const
+{
+    const Sig* s = sig(id);
+    if (db)
+        *db = s ? s->squelchDb : 6;
+    return s && s->squelch;
+}
+
+QString RadioManager::spectrumSource(quint64 id) const
+{
+    const Rx* rx = rxOf(id);
+    return rx ? rx->owner : QString();
+}
+
+RadioManager::Status RadioManager::status(quint64 id) const
+{
+    Status st;
+    if (const Rx* rx = rxOf(id)) {
+        st.device = rx->device;
+        st.vfo = rx->sink->states().value(id);
+        using device::OwnerState;
+        if (rx->state == OwnerState::Error) {
+            st.state = State::Error;
+            st.text = rx->message;
+        } else if (rx->state == OwnerState::Running) {
+            st.state = State::Live;
+            st.text = tr("Live");
+        } else {
+            st.state = State::Starting;
+            st.text = tr("Starting…");
+        }
+        return st;
+    }
+    const Sig* s = sig(id);
+    const Sig* child = s ? sig(s->child) : nullptr;
+    if (child && child->active && rxOf(s->child)) {
+        st.state = State::Waiting;
+        st.device = rxOf(s->child)->device;
+        st.text = tr("Following a call");
+        st.vfo = rxOf(s->child)->sink->states().value(s->child);
+    } else if (m_ctl->dongleCount() == 0) {
+        st.state = State::NoDongle;
+        st.text = tr("No usable dongle");
+    } else if (m_sweepOn && !sweepers().isEmpty() && (sweepers().size() == m_rx.size() || (s && sweepDevices().contains(s->device)))) {
+        st.state = State::Sweeping;
+        st.text = tr("Paused while sweeping");
+    } else if ((m_rx.isEmpty() && m_yielded) || (s && m_yieldedDevices.contains(s->device))) {
+        st.state = State::Yielded;
+        st.text = tr("Paused: the dongle is used by another receiver");
+    } else {
+        st.state = State::Waiting;
+        st.text = s && !s->device.isEmpty() ? tr("Waiting: its dongle is busy with another signal")
+                  : m_cfg.turnsSec > 0 ? tr("Waiting for its turn") : tr("Waiting: too far from the signal in front for one dongle");
+    }
+    return st;
+}
+
+// ------------------------------------------------------------ dongles
+
+void RadioManager::replanSoon()
+{
+    if (!m_down)
+        m_replan.start();
+}
+
+QList<Vfo> RadioManager::vfosOf(const QList<quint64>& ids) const
+{
+    QList<Vfo> out;
+    for (const quint64 id : ids) {
+        const Sig* s = sig(id);
+        if (!s)
+            continue;
+        Vfo v;
+        v.id = id;
+        v.freqHz = s->freqHz;
+        v.mode = s->mode;
+        v.squelch = s->squelch;
+        v.squelchDb = s->squelchDb;
+        v.audio = !s->parent;   // a followed call is digital: nothing to hear undecoded
+        out.append(v);
+    }
+    return out;
+}
+
+bool RadioManager::fits(const QList<quint64>& ids, double* center) const
+{
+    QList<PlanChannel> ch;
+    for (const quint64 id : ids)
+        if (const Sig* s = sig(id))
+            ch.append({s->freqHz, halfBandwidthHz(s->mode)});
+    const QList<Batch> b = planBatches(ch);
+    if (b.size() != 1)
+        return false;
+    *center = b[0].centerHz;
+    return true;
+}
+
+bool RadioManager::collectorsOn(const QString& device) const
+{
+    for (const QString& s : m_ctl->sources())
+        if (m_ctl->isSelected(s) && m_ctl->assignedDevice(s) == device)
+            return true;
+    return false;
+}
+
+void RadioManager::pauseReceiversOn(const QString& device, QStringList* paused)
+{
+    QStringList on;
+    for (const QString& s : m_ctl->sources())
+        if (m_ctl->isSelected(s) && m_ctl->assignedDevice(s) == device)
+            on.append(s);
+    // the ones waiting for their turn first: stopping the one on air hands the
+    // dongle to the next selected receiver
+    std::stable_sort(on.begin(), on.end(), [&](const QString& a, const QString& b) {
+        return !m_ctl->isActive(a) && m_ctl->isActive(b);
+    });
+    for (const QString& s : std::as_const(on)) {
+        paused->append(s);
+        m_ctl->stop(s);
+    }
+}
+
+std::shared_ptr<RadioManager::Rx> RadioManager::makeRx(const QString& device)
+{
+    auto rx = std::make_shared<Rx>();
+    rx->device = device;
+    rx->owner = QStringLiteral("Radio %1").arg(device);
+    rx->sink = std::make_shared<WideReceiver>(rx->owner);
+    rx->sink->setSpectrumBus(m_bus.data());
+    connect(rx->sink.get(), &WideReceiver::audio, this, [this](quint64 id, const QByteArray& pcm) {
+        const Sig* s = sig(id);
+        if (!s || s->dec->muteAnalogue())   // the decoded voice instead of the modem noise
+            return;
+        const Sig* c = sig(s->child);
+        emit signalAudio(id, pcm);
+        if (id == m_focus && !(c && c->active))
+            emit audio(pcm);
+    });
+    connect(rx->sink.get(), &WideReceiver::tapped, this, [this](quint64 id, const decode::TapPtr& b) {
+        if (Sig* s = sig(id)) {
+            s->cls.feed(*b, s->dec->baud());
+            s->dec->feed(b);
+            return;
+        }
+        for (const Rx* rx : sweepers())
+            for (const auto& i : rx->sw.ident) {
+                if (i->vfo != id)
+                    continue;
+            i->heard = i->heard || b->open;
+            i->cls.feed(*b, i->dec ? i->dec->baud() : 0);
+            if (i->dec)
+                i->dec->feed(b);
+        }
+    });
+    connect(rx->sink.get(), &WideReceiver::swept, this, [this, device](const SweepChunk& c) { onChunk(device, c); });
+    return rx;
+}
+
+void RadioManager::releaseRx(const std::shared_ptr<Rx>& rx, bool giveBack)
+{
+    rx->sink->disconnect(this);
+    endSweepOn(*rx);
+    m_rx.removeAll(rx);
+    m_arb->stop(rx->owner);
+    if (giveBack)
+        for (const QString& s : std::as_const(rx->paused))
+            m_ctl->start(s);
+}
+
+void RadioManager::applyChannels(Rx& rx)
+{
+    if (!rx.sweep)
+        rx.sink->setChannels(vfosOf(rx.ids), rx.center);
+}
+
+void RadioManager::replan()
+{
+    m_replan.stop();
+    if (m_down)
+        return;
+    const QList<device::DongleInfo> devs = m_ctl->devices();
+    auto usable = [&](const QString& id) {
+        return std::any_of(devs.begin(), devs.end(), [&](const device::DongleInfo& d) { return d.id == id && d.openable; });
+    };
+    auto chosen = [&](quint64 id) {   // a dongle that is not there does not count
+        const Sig* s = sig(id);
+        const Sig* p = s ? sig(s->parent) : nullptr;
+        const QString d = p ? p->followDevice : s ? s->device : QString();
+        return usable(d) ? d : QString();
+    };
+    // the dongle that only receives this control channel's calls; empty: none
+    auto callDongle = [&](const Sig* s) {
+        return s && s->follow && usable(s->followDevice) && s->followDevice != chosen(s->id) ? s->followDevice : QString();
+    };
+    // ---- what is wanted, most important first
+    QList<quint64> order;
+    auto want = [&](quint64 id) {
+        const Sig* s = sig(id);
+        if (!s || order.contains(id))
+            return;
+        if (const Sig* c = sig(s->child); c && c->active && callDongle(s).isEmpty())
+            order.append(s->child);   // the call first: its control channel can wait
+        order.append(id);
+    };
+    want(m_focus);
+    for (qsizetype i = 0; i < m_order.size(); ++i)
+        want(m_order[(i + m_turnOffset) % m_order.size()]);
+    struct Job {
+        QList<quint64> ids;
+        double center = 0;
+        bool sweep = false;
+        QString want;     // the dongle chosen for it; empty: any
+        QString device;   // the one it gets
+        bool spare = false;   // helps the sweep if a dongle is left over
+        quint64 callsOf = 0;  // only for the calls of this control channel; no ids: between calls
+    };
+    QList<Job> jobs;
+    QList<quint64> left = order;
+    while (!left.isEmpty()) {
+        Job j;
+        j.ids = {left.takeFirst()};
+        j.want = chosen(j.ids.first());
+        fits(j.ids, &j.center);
+        for (qsizetype i = 0; i < left.size();) {
+            QList<quint64> more = j.ids;
+            more.append(left[i]);
+            double c = 0;
+            const QString want = chosen(left[i]);
+            if ((want.isEmpty() || j.want.isEmpty() || want == j.want) && fits(more, &c)) {
+                if (j.want.isEmpty())
+                    j.want = want;
+                j.ids = more;
+                j.center = c;
+                left.removeAt(i);
+            } else {
+                ++i;
+            }
+        }
+        jobs.append(j);
+    }
+    // taking turns: the groups move up one after the other
+    const bool turns = m_cfg.turnsSec > 0 && jobs.size() > 1;
+    if (turns && m_turnOffset)
+        std::rotate(jobs.begin(), jobs.begin() + m_turnOffset % jobs.size(), jobs.end());
+    // a dongle chosen for calls: next in line after the control channel
+    for (qsizetype i = 0; i < jobs.size(); ++i) {
+        const QList<quint64> ids = jobs[i].ids;
+        for (const quint64 id : ids) {
+            const Sig* s = sig(id);
+            const QString dev = callDongle(s);
+            if (dev.isEmpty())
+                continue;
+            const Sig* c = sig(s->child);
+            Job j;
+            j.callsOf = id;
+            j.want = dev;
+            if (c && c->active)
+                j.ids = {c->id};
+            fits({c ? c->id : id}, &j.center);   // between calls it stays where the last one was
+            jobs.insert(++i, j);
+        }
+    }
+    bool sweepChosen = false;   // it runs on the dongles picked for it and no others
+    if (m_sweepOn) {
+        QStringList on;
+        for (const QString& d : std::as_const(m_sweepDevices))
+            if (usable(d) && !on.contains(d))
+                on.append(d);
+        sweepChosen = !on.isEmpty();
+        if (sweepChosen && m_sweepDevices.first().isEmpty())
+            on.prepend(QString());   // any dongle sweeps, but these verify
+        if (on.isEmpty())
+            on.append(QString());   // any
+        qsizetype at = m_sweepFirst || jobs.isEmpty() ? 0 : 1;
+        while (at > 0 && at < jobs.size() && jobs[at].callsOf)
+            ++at;
+        for (const QString& d : std::as_const(on)) {
+            Job s;
+            s.sweep = true;
+            s.want = d;
+            jobs.insert(at++, s);
+        }
+    }
+
+    // ---- the dongles for it
+    QStringList pool;
+    for (const auto& rx : std::as_const(m_rx))   // the ones it has
+        if (usable(rx->device) && !collectorsOn(rx->device))
+            pool.append(rx->device);
+    auto freeDongle = [&](const QString& id) {
+        const QString owner = m_arb->ownerOfDevice(id);
+        return !pool.contains(id) && usable(id) && !collectorsOn(id) && (owner.isEmpty() || owner.startsWith(QLatin1String("Radio ")));
+    };
+    if (freeDongle(m_cfg.deviceId))
+        pool.prepend(m_cfg.deviceId);
+    for (const device::DongleInfo& d : devs)
+        if (freeDongle(d.id))
+            pool.append(d.id);
+    QHash<QString, QStringList> paused;
+    // none is free: take one from a receiver, unless each job was given its own
+    if (pool.isEmpty() && !m_yielded && std::any_of(jobs.begin(), jobs.end(), [](const Job& j) { return j.want.isEmpty(); })) {
+        QString dev = usable(m_cfg.deviceId) ? m_cfg.deviceId : QString();
+        for (const device::DongleInfo& d : devs)
+            if (dev.isEmpty() && d.openable)
+                dev = d.id;
+        if (!dev.isEmpty()) {
+            pauseReceiversOn(dev, &paused[dev]);
+            pool.append(dev);
+        }
+    }
+    // a signal that needs a dongle rather gets one that verifies than the one that scans
+    if (pool.removeOne(m_scanner))
+        pool.append(m_scanner);
+    if (m_sweepOn && m_sweepCfg.identify && !sweepChosen)   // what is left over verifies
+        for (qsizetype i = 0; i < pool.size(); ++i) {
+            Job s;
+            s.sweep = s.spare = true;
+            jobs.append(s);
+        }
+    // each job in turn: the dongle chosen for it, the one it has, any other
+    QStringList taken, reserved;
+    for (const Job& j : std::as_const(jobs))
+        if (!j.want.isEmpty())
+            reserved.append(j.want);
+    for (Job& j : jobs) {
+        if (!j.want.isEmpty()) {
+            if (taken.contains(j.want)) {
+                // no other dongle was left for the control channel: they share this one, the call goes first
+                if (!j.ids.isEmpty() && j.callsOf)
+                    for (Job& o : jobs) {
+                        if (o.device != j.want || !o.ids.contains(j.callsOf))
+                            continue;
+                        if (double c = 0; fits(o.ids + j.ids, &c)) {
+                            o.ids += j.ids;
+                            o.center = c;
+                        } else {
+                            o.ids = j.ids;
+                            o.center = j.center;
+                        }
+                        break;
+                    }
+                continue;
+            }
+            if (!pool.contains(j.want)) {   // a receiver has it: it was asked for, so take it over
+                if (m_yieldedDevices.contains(j.want))
+                    continue;
+                pauseReceiversOn(j.want, &paused[j.want]);
+                pool.append(j.want);
+            }
+            j.device = j.want;
+        } else {
+            if (j.sweep && !j.spare && pool.contains(m_scanner) && !taken.contains(m_scanner) && !reserved.contains(m_scanner))
+                j.device = m_scanner;
+            for (const auto& rx : std::as_const(m_rx))
+                if (j.device.isEmpty() && pool.contains(rx->device) && !taken.contains(rx->device) && !reserved.contains(rx->device)
+                    && (j.sweep ? rx->sweep : !rx->sweep && rx->ids.contains(j.ids.first())))
+                    j.device = rx->device;
+            for (const bool others : {false, true})   // rather not one that is wanted further down
+                for (const QString& d : std::as_const(pool))
+                    if (j.device.isEmpty() && !taken.contains(d) && (others || !reserved.contains(d)))
+                        j.device = d;
+        }
+        if (!j.device.isEmpty())
+            taken.append(j.device);
+    }
+    const bool short_ = std::any_of(jobs.begin(), jobs.end(), [](const Job& j) { return j.device.isEmpty() && !j.spare && !j.callsOf; });
+    jobs.removeIf([](const Job& j) { return j.device.isEmpty(); });
+    m_turn.setInterval(std::max(5, m_cfg.turnsSec) * 1000);
+    if (turns && short_) {
+        if (!m_turn.isActive())
+            m_turn.start();
+    } else {
+        m_turn.stop();
+    }
+
+    const QStringList used = taken;
+    for (const auto& rx : QList(m_rx))
+        if (!used.contains(rx->device))
+            releaseRx(rx, usable(rx->device) && !collectorsOn(rx->device));
+    for (const auto& rx : std::as_const(m_rx))   // the sweep moves to another dongle
+        if (rx->sweep && std::none_of(jobs.begin(), jobs.end(), [&](const Job& j) { return j.sweep && j.device == rx->device; })) {
+            endSweepOn(*rx);
+        }
+    const qint64 now = nowMs();
+    for (const Job& job : std::as_const(jobs)) {
+        const QString dev = job.device;
+        std::shared_ptr<Rx> rx;
+        for (const auto& r : std::as_const(m_rx))
+            if (r->device == dev)
+                rx = r;
+        if (!rx) {
+            rx = makeRx(dev);
+            rx->paused = paused.value(dev);
+            m_rx.append(rx);
+        }
+        if (job.sweep) {
+            rx->sweep = true;
+            rx->ids.clear();
+            if (rx->center <= 0)
+                rx->center = m_centers.value(0, 100e6);
+        } else {
+            endSweepOn(*rx);
+            rx->ids = job.ids;
+            rx->center = job.center;
+            applyChannels(*rx);
+        }
+        if (!rx->running && now >= rx->retryAt) {
+            rx->cfg.sampleRate = uint32_t(kSampleRate);
+            rx->cfg.centerHz = uint32_t(std::llround(rx->center));
+            rx->cfg.gainTenthsDb = m_cfg.gainTenths;
+            rx->cfg.ppm = m_cfg.ppm.value(dev, 0);
+            rx->running = true;
+            m_arb->start(rx->owner, dev, rx->cfg, rx->sink);
+        }
+    }
+    assignSweep();
+    emit changed();
+}
+
+void RadioManager::onOwnerState(const QString& owner, device::OwnerState s, const QString& msg)
+{
+    for (const auto& rx : QList(m_rx)) {
+        if (rx->owner != owner)
+            continue;
+        rx->state = s;
+        rx->message = msg;
+        if (s == device::OwnerState::Stopped && msg.contains(QLatin1String("taken by"))) {
+            m_yieldedDevices.insert(rx->device);
+            m_yielded = true;   // a receiver was started on this dongle: it is theirs now
+            rx->paused.clear();
+            releaseRx(rx, false);
+            replanSoon();
+        } else if (s == device::OwnerState::Error || s == device::OwnerState::Stopped) {
+            rx->running = false;
+            rx->retryAt = nowMs() + 3000;
+        }
+        assignSweep();   // if it fails, another dongle takes over
+        emit changed();
+    }
+}
+
+QStringList RadioManager::pausedSources() const
+{
+    QStringList out;
+    for (const auto& rx : m_rx)
+        out += rx->paused;
+    return out;
+}
+
+QStringList RadioManager::usedDevices() const
+{
+    QStringList out;
+    for (const auto& rx : m_rx)
+        out << rx->device;
+    return out;
+}
+
+QString RadioManager::deviceUse(const QString& device) const
+{
+    for (const auto& rx : m_rx) {
+        if (rx->device != device)
+            continue;
+        if (rx->sweep)
+        {
+            QStringList f;
+            for (const auto& i : rx->sw.ident)
+                if (const Hit* h = m_hits->find(i->hit))
+                    f << mhz(h->freqHz);
+            return !f.isEmpty() ? tr("verifying %1").arg(f.join(QStringLiteral(", "))) : rx->sw.scanning ? tr("sweeping") : tr("ready to verify");
+        }
+        QStringList f;
+        for (const quint64 id : rx->ids)
+            if (const Sig* s = sig(id))
+                f << mhz(s->freqHz);
+        return f.isEmpty() ? tr("ready for calls") : f.join(QStringLiteral(", "));
+    }
+    return {};
+}
+
+// ------------------------------------------------------------ sweep
+
+bool RadioManager::startSweep(const SweepConfig& c, QString* error)
+{
+    QList<double> centers;
+    double total = 0;
+    for (auto [lo, hi] : c.ranges) {
+        if (hi < lo)
+            std::swap(lo, hi);
+        if (!validFrequency(lo) || !validFrequency(hi)) {
+            if (error)
+                *error = tr("The range must lie within 24 to 1766 MHz.");
+            return false;
+        }
+        total += hi - lo;
+        const int n = std::max(1, int(std::ceil((hi - lo) / WideReceiver::kStepHz)));
+        const double mid = (lo + hi) / 2;
+        for (int i = 0; i < n; ++i)   // whole steps, around the middle of the range
+            centers.append(std::round(mid + (i - (n - 1) / 2.0) * WideReceiver::kStepHz));
+    }
+    if (centers.isEmpty() || m_ctl->dongleCount() == 0) {
+        if (error)
+            *error = centers.isEmpty() ? tr("Enter a frequency range.") : tr("No usable dongle is connected.");
+        return false;
+    }
+    m_sweepCfg = c;
+    if (c.learn)
+        m_sweepCfg.continuous = m_sweepCfg.identify = false;
+    m_centers = centers;
+    m_passes = 0;
+    m_toIdentify.clear();
+    m_sweepOn = true;
+    m_sweepFirst = true;
+    m_yielded = false;
+    for (const QString& d : std::as_const(m_sweepDevices))
+        m_yieldedDevices.remove(d);
+    for (Rx* rx : sweepers())
+        dropIdent(*rx);
+    m_toIdentify.clear();
+    m_scanner.clear();   // from the start
+    save();
+    replanSoon();
+    return true;
+}
+
+void RadioManager::stopSweep()
+{
+    if (!m_sweepOn)
+        return;
+    m_sweepOn = false;
+    m_sweepFirst = false;
+    for (Rx* rx : sweepers())
+        endSweepOn(*rx);
+    m_scanner.clear();
+    m_toIdentify.clear();
+    m_hits->save();
+    replanSoon();
+    emit changed();
+}
+
+void RadioManager::endSweepOn(Rx& rx)
+{
+    rx.sweep = false;
+    for (decode::Decoder* d : std::as_const(rx.sw.decoders)) {
+        d->stop();
+        d->deleteLater();
+    }
+    dropIdent(rx);
+    if (rx.device == m_scanner)
+        m_scanner.clear();
+    rx.sw = Sweeper();
+}
+
+// What it was verifying goes back to the queue.
+void RadioManager::dropIdent(Rx& rx)
+{
+    for (const auto& i : std::as_const(rx.sw.ident)) {
+        m_hits->hold(i->hit, false);
+        m_toIdentify.insert(i->hit);
+    }
+    rx.sw.ident.clear();
+}
+
+// One dongle goes over the range; the others only verify.
+void RadioManager::assignSweep()
+{
+    const QList<Rx*> all = sweepers();
+    if (!m_sweepOn || all.isEmpty())
+        return;
+    auto works = [](const Rx* rx) { return rx->state != device::OwnerState::Error; };
+    Rx* scanner = nullptr;
+    for (Rx* rx : all)
+        if (rx->device == m_scanner)
+            scanner = rx;
+    if (scanner && !works(scanner) && hasHelpers()) {
+        scanner->sw.scanning = false;
+        scanner = nullptr;
+    }
+    if (m_sweepDevices.size() && (!scanner || m_sweepDevices.first() != m_scanner))   // the one the user chose, if it is there
+        for (Rx* rx : all)
+            if (rx->device == m_sweepDevices.first() && works(rx))
+                scanner = rx;
+    if (const QStringList verify = chosenVerifyDevices(); !scanner || verify.contains(scanner->device))   // rather one that was not chosen to verify
+        for (Rx* rx : all)
+            if (works(rx) && !verify.contains(rx->device)) {
+                scanner = rx;
+                break;
+            }
+    for (const bool any : {false, true})
+        for (Rx* rx : all)
+            if (!scanner && (any || works(rx)))
+                scanner = rx;
+    const bool fresh = scanner->device != m_scanner;
+    m_scanner = scanner->device;
+    for (Rx* rx : all)
+        if (rx != scanner && rx->sw.scanning) {   // no longer the one
+            rx->sw.scanning = false;
+            dropIdent(*rx);
+            rx->sink->setChannels({}, rx->center);
+        }
+    if (fresh || (hasHelpers() && scanner->sw.scanning && !scanner->sw.ident.isEmpty()))   // the others do that now
+        beginPass(*scanner);
+}
+
+// Are there dongles that only verify?
+bool RadioManager::hasHelpers() const
+{
+    const QList<Rx*> all = sweepers();
+    return m_sweepCfg.identify && std::any_of(all.begin(), all.end(), [this](const Rx* rx) {
+        return rx->device != m_scanner && rx->state != device::OwnerState::Error;
+    });
+}
+
+bool RadioManager::checking(quint64 hit) const
+{
+    for (const Rx* rx : sweepers())
+        for (const auto& i : rx->sw.ident)
+            if (i->hit == hit)
+                return true;
+    return false;
+}
+
+void RadioManager::beginPass(Rx& rx)
+{
+    Sweeper& w = rx.sw;
+    dropIdent(rx);
+    w.scanning = true;
+    w.step = 0;
+    w.identLeft = kIdentifyPerPass;
+    SweepPlan p;
+    p.centersHz = m_centers;
+    p.dwellMs = m_sweepCfg.dwellMs;
+    p.serial = w.serial = ++m_sweepSerial;
+    rx.center = m_centers[0];
+    rx.sink->setSweep(p);
+}
+
+double RadioManager::sweepProgress() const
+{
+    for (const Rx* rx : sweepers())
+        if (rx->device == m_scanner && !m_centers.isEmpty())
+            return std::min(1.0, double(rx->sw.step) / double(m_centers.size()));
+    return 0;
+}
+
+QString RadioManager::verifyText() const
+{
+    QStringList f;
+    for (const double hz : sweepChecks())
+        f << mhz(hz);
+    return f.isEmpty() ? QString() : tr("Verifying %1 MHz").arg(f.join(QStringLiteral(", ")));
+}
+
+QString RadioManager::sweepText() const
+{
+    if (!m_sweepOn)
+        return {};
+    const QList<Rx*> all = sweepers();
+    if (all.isEmpty())
+        return m_ctl->dongleCount() == 0 ? tr("No usable dongle") : tr("Sweep paused: the dongle is in use. Pick another one, or stop and start the sweep to take it.");
+    QStringList parts, errors;
+    for (const Rx* rx : all) {
+        const Sweeper& w = rx->sw;
+        if (rx->state == device::OwnerState::Error) {
+            if (rx->device == m_scanner || m_sweepDevices.contains(rx->device))   // not asked for: it may as well not be there
+                errors << rx->message;
+        } else if (w.ident.isEmpty() && w.scanning) {
+            parts << tr("Sweeping %1 MHz").arg(m_centers.value(std::min<qsizetype>(w.step, m_centers.size() - 1)) / 1e6, 0, 'f', 1);
+        }
+    }
+    if (const QString v = verifyText(); !v.isEmpty())
+        parts << v;
+    if (!m_toIdentify.isEmpty())
+        parts << tr("%1 in the queue").arg(m_toIdentify.size());
+    parts << errors << tr("pass %1").arg(sweepPasses() + 1);
+    return parts.join(QStringLiteral(" · "));
+}
+
+void RadioManager::onChunk(const QString& device, const SweepChunk& c)
+{
+    Rx* rx = nullptr;
+    for (Rx* x : sweepers())
+        if (x->device == device)
+            rx = x;
+    if (!m_sweepOn || !rx || !rx->sw.scanning || c.serial != rx->sw.serial || !rx->sw.ident.isEmpty())
+        return;
+    rx->sw.step = c.step + 1;
+    const double first = c.centerHz - double(c.db.size() / 2) * c.binHz;
+    std::vector<Peak> peaks = findPeaks(c.db.constData(), int(c.db.size()), first, c.binHz, m_sweepCfg.thresholdDb);
+    // steps overlap a little, and reach past the ends of a range
+    const double lo = c.centerHz - WideReceiver::kStepHz / 2, hi = c.centerHz + WideReceiver::kStepHz / 2;
+    auto wanted = [&](double f) {
+        if (f < lo || f >= hi)
+            return false;
+        for (const auto& r : m_sweepCfg.ranges)
+            if (f >= std::min(r.first, r.second) - 1000 && f <= std::max(r.first, r.second) + 1000)
+                return true;
+        return false;
+    };
+    peaks.erase(std::remove_if(peaks.begin(), peaks.end(), [&](const Peak& p) {
+                    // a faint sliver is a moment of something too weak to use, or a spur
+                    return !wanted(p.freqHz) || (p.widthHz < 1500 && p.snrDb < m_sweepCfg.thresholdDb + 6);
+                }), peaks.end());
+    const QList<quint64> ids = m_hits->swept(lo, hi, peaks);
+    for (const quint64 id : ids) {
+        const Hit* h = m_hits->find(id);
+        if (m_sweepCfg.learn && h && !h->manual) {
+            m_hits->setIgnored(id, true);
+            continue;
+        }
+        if (!m_sweepCfg.identify || !h || h->ignored || h->settled() || checking(id))
+            continue;
+        if (isDongleSpur(h->measuredHz, h->widthHz))
+            m_hits->identified(id, QStringLiteral("Carrier"), QStringLiteral("Dongle spur"), Hit::Likely);
+        else if (h->widthHz > 200000 && h->mode != Mode::Wfm)
+            m_hits->identified(id, QStringLiteral("Wideband"), {}, Hit::None);
+        else if (h->tries < kMaxTries || nowMs() - h->lastTryMs > kTryAgainMs)
+            m_toIdentify.insert(id);
+    }
+    emit chunk(c);
+    if (c.step + 1 < c.steps)
+        return;
+    ++m_passes;
+    rx->sw.identLeft = kIdentifyPerPass;
+    // with others to verify, it starts over at once
+    if (!m_sweepCfg.identify || hasHelpers() || !beginIdentify(*rx))
+        passDone(*rx);
+    emit changed();
+}
+
+// A dongle has nothing left to do for now.
+void RadioManager::passDone(Rx& rx)
+{
+    if (m_sweepCfg.continuous) {
+        if (rx.device == m_scanner) {
+            beginPass(rx);
+            return;
+        }
+    } else {
+        rx.sw.scanning = false;
+        const QList<Rx*> all = sweepers();
+        if (m_toIdentify.isEmpty() && std::none_of(all.begin(), all.end(), [](const Rx* r) { return r->sw.scanning || !r->sw.ident.isEmpty(); })) {
+            stopSweep();
+            return;
+        }
+    }
+    rx.sink->setChannels({}, rx.center);   // waits for the next one
+}
+
+// Listens to the unknown signals in the queue, as many at once as fit: the ones on the air first.
+bool RadioManager::beginIdentify(Rx& rx)
+{
+    Sweeper& w = rx.sw;
+    w.ident.clear();
+    if (w.identLeft <= 0)
+        return false;
+    m_toIdentify.removeIf([this](quint64 id) {   // or has it been dealt with meanwhile?
+        const Hit* h = m_hits->find(id);
+        return !h || h->ignored || h->settled();
+    });
+    QList<quint64> ids = m_toIdentify.values();
+    const qint64 now = nowMs();
+    std::sort(ids.begin(), ids.end(), [this, now](quint64 a, quint64 b) {
+        const Hit *x = m_hits->find(a), *y = m_hits->find(b);
+        const bool xNow = now - x->lastMs < 5000, yNow = now - y->lastMs < 5000;
+        if (xNow != yNow)
+            return xNow;
+        if ((x->seen > 1) != (y->seen > 1))   // seen once may have been a blip
+            return x->seen > 1;
+        if (x->confidence != y->confidence)   // the unknown ones before the guesses
+            return x->confidence < y->confidence;
+        return x->tries != y->tries ? x->tries < y->tries : x->snrDb > y->snrDb;
+    });
+    const int atOnce = std::clamp(QThread::idealThreadCount() / 4, 1, 3);
+    QList<PlanChannel> plan;
+    QList<Vfo> vfos;
+    double center = 0;
+    for (const quint64 id : std::as_const(ids)) {
+        if (w.ident.size() >= atOnce)
+            break;
+        const Hit* h = m_hits->find(id);
+        QList<PlanChannel> more = plan;
+        more.append({h->freqHz, halfBandwidthHz(h->mode)});
+        const QList<Batch> b = planBatches(more);
+        if (b.size() != 1)
+            continue;
+        plan = more;
+        center = b[0].centerHz;
+        auto i = std::make_shared<Ident>();
+        i->vfo = m_next++;
+        i->hit = id;
+        while (w.decoders.size() <= w.ident.size()) {
+            auto* d = new decode::Decoder(this);
+            connect(d, &decode::Decoder::position, this, &RadioManager::event);
+            connect(d, &decode::Decoder::heard, this, &RadioManager::event);
+            d->start();
+            w.decoders.append(d);
+        }
+        i->dec = w.decoders[w.ident.size()];
+        w.ident.append(i);
+        Vfo v;
+        v.id = i->vfo;
+        v.freqHz = h->freqHz;
+        v.mode = h->mode;
+        v.squelchDb = std::min(6.0, m_sweepCfg.thresholdDb);
+        v.audio = false;
+        vfos.append(v);
+        m_toIdentify.remove(id);
+        m_hits->hold(id, true);
+        --w.identLeft;
+    }
+    if (w.ident.isEmpty())
+        return false;
+    rx.center = center;
+    rx.sink->setChannels(vfos, center);
+    w.identSince = nowMs();
+    emit changed();
+    return true;
+}
+
+void RadioManager::identifyTick(Rx& rx)
+{
+    Sweeper& w = rx.sw;
+    const qint64 now = nowMs();
+    if (w.ident.isEmpty()) {
+        if (!w.scanning && m_sweepOn && rx.state == device::OwnerState::Running) {   // one that only verifies
+            w.identLeft = kIdentifyPerPass;
+            if (!m_toIdentify.isEmpty() && !beginIdentify(rx))
+                passDone(rx);
+        }
+        return;
+    }
+    bool all = true, promising = false, heard = false;
+    for (const auto& i : std::as_const(w.ident)) {
+        const Hit* h = m_hits->find(i->hit);
+        const bool here = h && std::fabs(i->dec->frequency() - h->freqHz) < 1;
+        // verified, and as the same thing all along
+        const QString proto = here && i->dec->verified() ? i->dec->protocol() : QString();
+        if (proto != i->proto) {
+            i->proto = proto;
+            i->since = proto.isEmpty() ? 0 : now;
+        }
+        const bool sure = i->since && now - i->since >= kSureMs;
+        // whether it is a control channel takes a little longer to tell
+        const bool done = sure && (now - i->since >= kSureMs + kChannelMs || !channelOpen(i->dec));
+        all = all && done;
+        heard = heard || i->heard;
+        promising = promising || (!done && here && (i->dec->digital() || (i->heard && i->cls.result().digital)));
+    }
+    const qint64 spent = now - w.identSince, enough = m_sweepCfg.identifySec * 1000;
+    // nothing on the air at all: it will be there another time
+    if (all || (!heard && spent > 3000) || spent >= enough * kPatience || (spent >= enough && !promising))
+        endIdentify(rx);
+}
+
+void RadioManager::endIdentify(Rx& rx)
+{
+    const qint64 now = nowMs();
+    const QList<std::shared_ptr<Ident>> done = rx.sw.ident;
+    rx.sw.ident.clear();
+    for (const auto& i : done) {
+        m_hits->hold(i->hit, false);
+        const Hit* h = m_hits->find(i->hit);
+        if (!h)
+            continue;
+        const bool sure = i->since && now - i->since >= kSureMs;
+        if (i->heard && std::fabs(i->dec->frequency() - h->freqHz) < 1 && (sure || !i->dec->digital()))
+            learnFrom(i->hit, i->dec, i->cls.result());
+        if (sure)
+            m_hits->setChannel(i->hit, i->dec->channelUse(), true);
+        h = m_hits->find(i->hit);
+        if (h && !h->settled())   // it gets more chances: signals fade
+            m_hits->tried(i->hit);
+    }
+    if (rx.device != m_scanner)
+        rx.sw.identLeft = kIdentifyPerPass;
+    if (!beginIdentify(rx))
+        passDone(rx);
+    emit changed();
+}
+
+bool RadioManager::channelOpen(const decode::Decoder* d) const
+{
+    return decode::isTrunkable(d->protocol()) && d->channelUse() == decode::ChannelUse::Unknown;
+}
+
+void RadioManager::learnFrom(quint64 hit, const decode::Decoder* d, const Modulation& m)
+{
+    if (d->digital() && !d->verified())
+        return;   // not certain yet
+    if (d->digital()) {
+        const QString p = d->protocol();
+        static const QHash<QString, QString> mods{
+            {QStringLiteral("P25 Phase 1"), QStringLiteral("C4FM")},   {QStringLiteral("P25 Phase 2"), QStringLiteral("H-DQPSK")},
+            {QStringLiteral("DMR"), QStringLiteral("4FSK")},           {QStringLiteral("NXDN48"), QStringLiteral("4FSK")},
+            {QStringLiteral("NXDN96"), QStringLiteral("4FSK")},        {QStringLiteral("D-STAR"), QStringLiteral("GMSK")},
+            {QStringLiteral("Yaesu System Fusion"), QStringLiteral("C4FM")}, {QStringLiteral("M17"), QStringLiteral("4FSK")},
+            {QStringLiteral("dPMR"), QStringLiteral("4FSK")},          {QStringLiteral("AIS"), QStringLiteral("GMSK")},
+            {QStringLiteral("APRS"), QStringLiteral("AFSK 1200")},     {QStringLiteral("ACARS"), QStringLiteral("AM-MSK")},
+            {QStringLiteral("FLEX"), QStringLiteral("FSK")},           {QStringLiteral("RDS"), QStringLiteral("WFM")}};
+        const QString mod = p.startsWith(QLatin1String("POCSAG")) ? QStringLiteral("FSK") : mods.value(p, m.name);
+        m_hits->identified(hit, mod, p == QLatin1String("RDS") ? QStringLiteral("FM broadcast") : p, Hit::Confirmed);
+        m_hits->setChannel(hit, d->channelUse(), false);
+    } else if (!m.digital && (d->protocol() == QLatin1String("CTCSS") || d->protocol() == QLatin1String("DCS"))) {
+        // a squelch code: two-way radio for certain
+        m_hits->identified(hit, QStringLiteral("FM"), QStringLiteral("Analog voice (%1)").arg(d->protocol()), Hit::Confirmed);
+    } else if (const Hit* h = m_hits->find(hit); h && h->widthHz > 0 && h->widthHz < 1500 && !m.digital) {
+        m_hits->identified(hit, QStringLiteral("Carrier"), QStringLiteral("Unmodulated"), Hit::Likely);
+    } else if (!m.name.isEmpty()) {
+        const QString p = m.digital ? QStringLiteral("Unknown digital")
+                          : m.name == QLatin1String("FM")  ? QStringLiteral("Analog voice")
+                          : m.name == QLatin1String("AM")  ? QStringLiteral("AM voice")
+                          : m.name == QLatin1String("WFM") ? QStringLiteral("FM broadcast")
+                                                           : QStringLiteral("Unmodulated");
+        m_hits->identified(hit, m.name, p, Hit::Likely);
+    }
+}
+
+// ------------------------------------------------------------ following calls
+
+void RadioManager::setFollow(quint64 id, bool on)
+{
+    Sig* s = sig(id);
+    if (!s || s->follow == on)
+        return;
+    s->follow = on;
+    if (Sig* c = on ? nullptr : sig(s->child))
+        endFollow(*c);
+    if (on)
+        m_yieldedDevices.remove(s->followDevice);
+    replanSoon();   // the dongle for the calls is opened, or given back
+    emit changed();
+}
+
+QString RadioManager::chosenFollowDevice(quint64 id) const { const Sig* s = sig(id); return s ? s->followDevice : QString(); }
+
+void RadioManager::chooseFollowDevice(quint64 id, const QString& dev)
+{
+    Sig* s = sig(id);
+    if (!s || s->followDevice == dev)
+        return;
+    s->followDevice = dev;
+    m_yieldedDevices.remove(dev);   // asked for: taken from whoever has it
+    if (!dev.isEmpty() && sweepDevices().contains(dev))
+        m_sweepFirst = false;
+    replan();
+}
+
+RadioManager::FollowInfo RadioManager::follow(quint64 id) const
+{
+    FollowInfo f;
+    if (const Sig* s = sig(id)) {
+        f.on = s->follow;
+        f.calls = s->calls;
+        const Rx* own = rxOf(id);
+        f.shared = own && !s->followDevice.isEmpty() && own->device == s->followDevice;
+        if (const Sig* c = sig(s->child)) {
+            f.active = c->active;
+            f.call = c->call;
+            f.quality = c->quality;
+            if (const Rx* rx = c->active ? rxOf(c->id) : nullptr) {
+                f.received = true;
+                f.device = rx->device;
+            }
+        }
+    }
+    return f;
+}
+
+void RadioManager::onGrant(quint64 id, const decode::P25Grant& g)
+{
+    Sig* s = sig(id);
+    if (!s || s->parent || !s->follow)
+        return;
+    const qint64 now = nowMs();
+    Sig* c = sig(s->child);
+    if (c && c->active) {
+        if (c->call.sameCall(g))
+            c->call.merge(g);
+        return;   // one call at a time: the one being heard goes first
+    }
+    if (g.encrypted || s->skip.value(g.target, 0) > now || !rxOf(id) || !validFrequency(double(g.freqHz)))
+        return;
+    if (!c) {
+        auto n = std::make_shared<Sig>();
+        n->id = m_next++;
+        n->parent = id;
+        m_sigs.insert(n->id, n);
+        s->child = n->id;
+        c = n.get();
+        hookDecoder(c);
+    }
+    c->freqHz = double(g.freqHz);
+    c->mode = Mode::Nfm;
+    c->call = g;
+    c->callSince = now;
+    c->quality = -1;
+    c->active = true;
+    ++s->calls;
+    c->dec->setP25System(s->dec->p25System());
+    c->dec->setSlot(c->freqHz, g.slot);
+    replan();
+}
+
+void RadioManager::endFollow(Sig& c)
+{
+    if (!c.active)
+        return;
+    c.active = false;
+    replanSoon();
+}
+
+// ------------------------------------------------------------ now and then
+
+void RadioManager::tick()
+{
+    for (Rx* rx : sweepers()) {
+        identifyTick(*rx);
+        if (!m_sweepOn)
+            break;
+    }
+    const qint64 now = nowMs();
+    for (const auto& s : std::as_const(m_sigs)) {
+        if (s->parent) {
+            if (!s->active)
+                continue;
+            // once it has talked: before that, the decoder may still be at the call before
+            if (std::fabs(s->dec->frequency() - s->freqHz) < 1 && s->dec->digitalAt() >= s->callSince)
+                s->quality = s->dec->statusJson().value(QStringLiteral("quality")).toInt(s->quality);
+            Sig* p = sig(s->parent);
+            if (s->dec->encryptedNow() && now - s->callSince > 800) {
+                if (p)
+                    p->skip[s->call.target] = now + 5 * 60000;
+                endFollow(*s);
+            } else if (now > std::max(s->callSince + 4000, s->dec->talkAt() + 2500)) {
+                endFollow(*s);   // it is over, or cannot be received
+            }
+            continue;
+        }
+        // what is heard on an open signal goes to its line in the hit list
+        if (now - s->lastTouched < 1000 || !rxOf(s->id))
+            continue;
+        s->lastTouched = now;
+        if (const Hit* h = m_hits->at(s->freqHz, 1000))
+            if (std::fabs(s->dec->frequency() - s->freqHz) < 1
+                && (s->dec->digital() || (!s->cls.result().name.isEmpty() && h->confidence != Hit::Confirmed
+                                          && s->cls.result().name != h->modulation)))
+                learnFrom(h->id, s->dec, s->cls.result());
+    }
+    for (const auto& rx : std::as_const(m_rx))
+        if (!rx->running && now >= rx->retryAt) {
+            replanSoon();
+            break;
+        }
+}
+
+} // namespace sdrint::radio

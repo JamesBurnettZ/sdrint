@@ -1,0 +1,8 @@
+Project:   codec2 (speech codec, used for M17 voice)
+Version:   1.2.0, commit 06d4c11e699b0351765f10398abb4f663a984f36
+Source:    https://github.com/drowe67/codec2
+License:   LGPL-2.1 (see COPYING); kiss_fft is under a BSD licence (see the files)
+Files:     Unmodified copies of the speech codec's sources; the modems and
+           FreeDV are left out. codebook*.c and include/codec2/version.h are
+           made by codec2's own build (generate_codebook, from the tables in
+           its src/codebook folder).

@@ -1,0 +1,25 @@
+#!/bin/sh
+# sdrint package: after install / upgrade.
+# Makes RTL-SDR dongles usable right away, without a reboot or re-plug:
+# loads the new udev rule, applies it to dongles already plugged in, and
+# unloads the DVB-T TV driver if it holds one.
+set -e
+
+case "$1" in
+    configure|1|2|"")
+        # the rule gives dongles to group plugdev (and, with "uaccess", to
+        # whoever is logged in at the desktop); some distributions have no plugdev
+        if ! getent group plugdev >/dev/null 2>&1; then
+            groupadd --system plugdev 2>/dev/null || addgroup --system plugdev 2>/dev/null || true
+        fi
+        if command -v udevadm >/dev/null 2>&1; then
+            udevadm control --reload-rules 2>/dev/null || true
+            udevadm trigger --subsystem-match=usb --action=add 2>/dev/null || true
+        fi
+        # best effort: fails harmlessly while the driver is in use
+        for m in rtl2832_sdr dvb_usb_rtl28xxu rtl2832; do
+            modprobe -r "$m" 2>/dev/null || true
+        done
+        ;;
+esac
+exit 0

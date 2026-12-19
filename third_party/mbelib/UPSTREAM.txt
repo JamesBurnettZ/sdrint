@@ -1,0 +1,12 @@
+Project:   mbelib (IMBE and AMBE voice decoding), the fork used by dsd-fme
+Version:   branch ambe_tones, commit 30dc79074ca022366a27d705b8023011d9600339
+Source:    https://github.com/lwvmobile/mbelib
+License:   ISC (see COPYRIGHT)
+Changed for sdrint: the static variables in ecc.c are thread-local.
+The methods implemented here may be covered by patents; see README.md.
+
+Left out on purpose: ambe3600x2450.c and ambe3600x2450_const.h, the AMBE+2
+decoder. sdrint contains no AMBE+2 code. Its port to SCL, ambe2.scl in the separate
+cmbe repository,
+is compiled by sdrint on the user's computer when they ask for it, and
+dsd-fme-glue/ambe2_bridge.c gives dsd-fme the functions it calls.
