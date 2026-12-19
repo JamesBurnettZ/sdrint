@@ -503,7 +503,7 @@ void Decoder::onVoiceText(Tool* t, const QByteArray& data)
 }
 
 namespace {
-constexpr qsizetype kRawLines = 20000;
+constexpr qsizetype kRawLines = Decoder::kRawLines;
 
 void addRaw(QList<Decoder::RawLine>& log, QString text)
 {

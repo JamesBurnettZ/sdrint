@@ -1489,9 +1489,16 @@ QString RadioManager::rawLog(quint64 id) const
         for (const auto& r : c->dec->rawLog())
             all.append({r.ms, &r.text, true});
     std::stable_sort(all.begin(), all.end(), [](const Line& a, const Line& b) { return a.ms < b.ms; });
+    // Each keeps only its latest lines: from where one has lost its first
+    // ones, the other's alone would look as if nothing else happened.
+    qint64 from = 0;
+    for (const Sig* d : {s, sig(s->child)})
+        if (d && d->dec->rawLog().size() >= decode::Decoder::kRawLines)
+            from = std::max(from, d->dec->rawLog().first().ms);
     QString out;
     for (const Line& l : std::as_const(all))
-        out += QDateTime::fromMSecsSinceEpoch(l.ms).toString(QStringLiteral("HH:mm:ss.zzz"))
+        if (l.ms >= from)
+            out += QDateTime::fromMSecsSinceEpoch(l.ms).toString(QStringLiteral("HH:mm:ss.zzz"))
                + (l.call ? QStringLiteral(" call ") : QStringLiteral("      ")) + *l.text + QLatin1Char('\n');
     return out;
 }

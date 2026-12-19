@@ -158,6 +158,7 @@ public:
         QString text;
     };
     const QList<RawLine>& rawLog() const { return m_raw; }
+    static constexpr qsizetype kRawLines = 20000;   // the latest are kept
     void note(const QString& text);   // a line "sdrint: ..." in it
     qint64 digitalAt() const { return m_digitalAt; }
     int baud() const;
