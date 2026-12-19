@@ -78,6 +78,7 @@ public:
         QString device;          // the one it has
         decode::P25Grant call;   // the latest one, also when it is over; no frequency: none yet
         int quality = -1;       // percent of it received intact; -1: not known
+        QString protocol;        // what the call was decoded as; empty: not yet
         int calls = 0;
     };
 

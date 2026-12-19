@@ -547,6 +547,13 @@ void SignalTab::refresh()
              any && f.call.emergency ? t.bad : QColor());
         fact(tr("From radio"), f.call.source ? QString::number(f.call.source) : none);
         fact(tr("Frequency"), mhz);
+        // what the call was decoded as; before that, what its grant says
+        const QString proto = !f.protocol.isEmpty() ? f.protocol
+                              : !any ? QString() : f.call.slot ? QStringLiteral("P25 Phase 2") : QStringLiteral("P25 Phase 1");
+        const QString codecName = codec::voiceCodec(proto);
+        const bool missing = codec::usesAmbe2(proto) && !m_ctx->engine()->codecs->installed();
+        fact(tr("Codec"), codecName.isEmpty() ? none : missing ? tr("%1 (not installed: silent)").arg(codecName) : codecName,
+             missing ? t.warn : QColor());
         const int q = f.quality;
         fact(tr("Received intact"), q < 0 ? none : tr("%1 %").arg(q), q < 0 ? QColor() : q > 80 ? t.ok : q > 40 ? t.warn : t.bad);
         html += QStringLiteral("</table>");

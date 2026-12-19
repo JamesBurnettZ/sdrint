@@ -19,6 +19,8 @@ namespace sdrint::codec {
 
 // The systems whose voice is AMBE+2.
 bool usesAmbe2(const QString& protocol);
+// The voice codec of a system, for people ("AMBE+2", "IMBE", ...); empty: not known or none.
+QString voiceCodec(const QString& protocol);
 
 class Codecs : public QObject {
     Q_OBJECT

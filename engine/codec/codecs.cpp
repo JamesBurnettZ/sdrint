@@ -26,6 +26,19 @@ bool usesAmbe2(const QString& p)
            || p == QLatin1String("X2-TDMA") || p == QLatin1String("Yaesu System Fusion");
 }
 
+QString voiceCodec(const QString& p)
+{
+    if (usesAmbe2(p))
+        return QStringLiteral("AMBE+2");
+    if (p == QLatin1String("P25 Phase 1") || p == QLatin1String("ProVoice"))
+        return QStringLiteral("IMBE");
+    if (p == QLatin1String("D-STAR"))
+        return QStringLiteral("AMBE");
+    if (p == QLatin1String("M17"))
+        return QStringLiteral("Codec 2");
+    return {};
+}
+
 Codecs::Codecs(QObject* parent) : QObject(parent) {}
 
 QString Codecs::sourcePath() { return QDir(AppPaths::dataDir()).filePath(QStringLiteral("codecs/ambe2.scl")); }

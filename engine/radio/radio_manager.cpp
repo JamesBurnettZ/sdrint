@@ -1339,6 +1339,8 @@ RadioManager::FollowInfo RadioManager::follow(quint64 id) const
             f.active = c->active;
             f.call = c->call;
             f.quality = c->quality;
+            if (c->dec)
+                f.protocol = c->dec->protocol();
             if (const Rx* rx = c->active ? rxOf(c->id) : nullptr) {
                 f.received = true;
                 f.device = rx->device;
