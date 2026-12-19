@@ -61,6 +61,7 @@ private:
     void addMessage(const QJsonObject& e);
     void addSensor(const QJsonObject& e);
     void addLog(const QJsonObject& e);
+    void showRawLog();
     void upsert(QTableWidget* t, QHash<QString, int>& counts, const QString& key, const QStringList& cells, qint64 ms);
     void updateViews();
     void trackActivity(const radio::RadioManager::Status& st);

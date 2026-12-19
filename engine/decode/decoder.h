@@ -150,6 +150,15 @@ public:
     // The voice channel said the transmission is over (in the time slot set
     // with setSlot); 0: not since it was tuned.
     qint64 endedAt() const { return m_endAt; }
+
+    // Everything the voice decoders said, as they said it, and sdrint's notes
+    // (note()), the latest last; for people to read or copy.
+    struct RawLine {
+        qint64 ms = 0;
+        QString text;
+    };
+    const QList<RawLine>& rawLog() const { return m_raw; }
+    void note(const QString& text);   // a line "sdrint: ..." in it
     qint64 digitalAt() const { return m_digitalAt; }
     int baud() const;
 
@@ -224,6 +233,7 @@ private:
     int m_slot = 0;
     Tool* m_owner = nullptr;      // the voice decoder being heard
     QList<Entry> m_log;
+    QList<RawLine> m_raw;
     quint64 m_nextId = 1;
     QList<quint64> m_changed;
     QTimer m_flush;

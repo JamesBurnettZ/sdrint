@@ -502,8 +502,30 @@ void Decoder::onVoiceText(Tool* t, const QByteArray& data)
         t->textBuf.clear();
 }
 
+namespace {
+constexpr qsizetype kRawLines = 20000;
+
+void addRaw(QList<Decoder::RawLine>& log, QString text)
+{
+    static const QRegularExpression colour(QStringLiteral("\\x1B\\[[0-9;]*[A-Za-z]"));   // the terminal's
+    text.remove(colour);
+    if (text.trimmed().isEmpty())
+        return;
+    log.append({QDateTime::currentMSecsSinceEpoch(), text});
+    if (log.size() > kRawLines)
+        log.remove(0, log.size() - kRawLines);
+}
+} // namespace
+
+void Decoder::note(const QString& text)
+{
+    addRaw(m_raw, QStringLiteral("sdrint: ") + text);
+}
+
 void Decoder::voiceLine(Tool* t, const QString& raw)
 {
+    if (!raw.contains(QLatin1String("no sync")))
+        addRaw(m_raw, QStringLiteral("[-f%1] ").arg(QLatin1Char(t->options.mode)) + raw);
     static const QRegularExpression stamp(QStringLiteral("^\\d\\d:\\d\\d:\\d\\d "));
     QString line = raw;
     static const QRegularExpression counter(QStringLiteral(" (LC: \\d/6|FN: [0-9A-F]{4}\\b|Ve: [0-9.]+;)"));   // M17's frame counters

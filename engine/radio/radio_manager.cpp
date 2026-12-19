@@ -1307,7 +1307,7 @@ void RadioManager::setFollow(quint64 id, bool on)
     s->follow = on;
     s->waiting.clear();
     if (Sig* c = on ? nullptr : sig(s->child))
-        endFollow(*c);
+        endFollow(*c, QStringLiteral("following was switched off"));
     if (on)
         m_yieldedDevices.remove(s->followDevice);
     replanSoon();   // the dongle for the calls is opened, or given back
@@ -1381,8 +1381,15 @@ void RadioManager::onGrant(quint64 id, const decode::P25Grant& g)
         c->call.merge(g);
         return;
     }
-    if (!wanted(*s, g, now))
+    if (!wanted(*s, g, now)) {
+        followNote(*s, g, g.encrypted ? QStringLiteral("not followed: encrypted")
+                          : s->skip.value(g.target, 0) > now ? QStringLiteral("not followed: this talkgroup was encrypted a moment ago, skipped for 5 minutes")
+                          : !rxOf(s->id) ? QStringLiteral("not followed: the control channel has no dongle now")
+                                         : QStringLiteral("not followed: the frequency cannot be tuned"));
         return;
+    }
+    if (c && c->active)
+        followNote(*s, g, QStringLiteral("waiting: another call is followed (%1)").arg(c->call.text()));
     // one call at a time: the others are remembered, for when it is over
     auto it = std::find_if(s->waiting.begin(), s->waiting.end(), [&](const Sig::Waiting& w) { return w.call.sameCall(g); });
     Sig::Waiting w{g, now};
@@ -1416,8 +1423,10 @@ void RadioManager::nextCall(Sig& s, qint64 now)
             if (sameConversation(s.waiting[i].call, c->call))
                 pick = i;
     if (pick < 0) {
-        if (c && now - s.endedAt < kReplyMs)
-            return;   // a reply may still come
+        if (c && now - s.endedAt < kReplyMs) {
+            followNote(s, s.waiting.first().call, QStringLiteral("waiting: a reply to %1 may still come").arg(c->call.text()));
+            return;
+        }
         pick = 0;
     }
     const decode::P25Grant g = s.waiting.takeAt(pick).call;
@@ -1446,16 +1455,56 @@ void RadioManager::startCall(Sig& parent, const decode::P25Grant& g, qint64 now)
     ++s->calls;
     c->dec->setP25System(s->dec->p25System());
     c->dec->setSlot(c->freqHz, g.slot);
+    s->dec->note(QStringLiteral("following %1 · %2 MHz").arg(g.text()).arg(c->freqHz / 1e6, 0, 'f', 4));
     replan();
 }
 
-void RadioManager::endFollow(Sig& c)
+// A grant is repeated many times: each thing about it is noted once in a while.
+void RadioManager::followNote(Sig& s, const decode::P25Grant& g, const QString& what)
+{
+    const qint64 now = nowMs();
+    const QString key = QStringLiteral("%1/%2/%3/%4/").arg(g.freqHz).arg(g.slot).arg(g.target).arg(g.unit) + what;
+    if (s.noted.value(key, 0) > now)
+        return;
+    if (s.noted.size() > 500)
+        s.noted.removeIf([now](const auto& it) { return it.value() <= now; });
+    s.noted.insert(key, now + 10000);
+    s.dec->note(QStringLiteral("%1 · %2 · %3 MHz").arg(what, g.text()).arg(double(g.freqHz) / 1e6, 0, 'f', 4));
+}
+
+QString RadioManager::rawLog(quint64 id) const
+{
+    const Sig* s = sig(id);
+    if (!s)
+        return {};
+    struct Line {
+        qint64 ms;
+        const QString* text;
+        bool call;
+    };
+    QList<Line> all;
+    for (const auto& r : s->dec->rawLog())
+        all.append({r.ms, &r.text, false});
+    if (const Sig* c = sig(s->child))
+        for (const auto& r : c->dec->rawLog())
+            all.append({r.ms, &r.text, true});
+    std::stable_sort(all.begin(), all.end(), [](const Line& a, const Line& b) { return a.ms < b.ms; });
+    QString out;
+    for (const Line& l : std::as_const(all))
+        out += QDateTime::fromMSecsSinceEpoch(l.ms).toString(QStringLiteral("HH:mm:ss.zzz"))
+               + (l.call ? QStringLiteral(" call ") : QStringLiteral("      ")) + *l.text + QLatin1Char('\n');
+    return out;
+}
+
+void RadioManager::endFollow(Sig& c, const QString& why)
 {
     if (!c.active)
         return;
     c.active = false;
-    if (Sig* p = sig(c.parent))
+    if (Sig* p = sig(c.parent)) {
         p->endedAt = nowMs();
+        p->dec->note(QStringLiteral("call over (%1) · %2").arg(why, c.call.text()));
+    }
     replanSoon();
 }
 
@@ -1482,11 +1531,12 @@ void RadioManager::tick()
             if (s->dec->encryptedNow() && now - s->callSince > 800) {
                 if (p)
                     p->skip[s->call.target] = now + 5 * 60000;
-                endFollow(*s);
+                endFollow(*s, QStringLiteral("encrypted"));
             } else if (talk >= s->callSince && ended >= s->callSince && ended + 1000 >= talk && now >= ended + 300) {
-                endFollow(*s);   // the voice channel said so (and nobody talked again since)
+                endFollow(*s, QStringLiteral("the voice channel said so"));   // and nobody talked again since
             } else if (now > std::max(s->callSince + (others ? 2500 : 4000), talk + (others ? 1200 : 2500))) {
-                endFollow(*s);   // it is over, or cannot be received
+                // it is over, or cannot be received
+                endFollow(*s, talk >= s->callSince ? QStringLiteral("no voice for a moment") : QStringLiteral("no voice heard"));
             }
             continue;
         }

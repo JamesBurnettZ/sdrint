@@ -11,17 +11,25 @@
 #include "widgets/spectrum_view.h"
 
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QDateTime>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
+#include <QFileDialog>
+#include <QFontDatabase>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QSplitter>
@@ -196,8 +204,11 @@ SignalTab::SignalTab(AppContext* ctx, quint64 id, QWidget* parent)
     m_meaningful = new QCheckBox(tr("Meaningful only"), m_logBox);
     m_meaningful->setChecked(false);
     auto* clear = new QPushButton(tr("Clear"), m_logBox);
+    auto* raw = new QPushButton(tr("Raw log…"), m_logBox);
+    raw->setToolTip(tr("Everything the decoders said, word for word, and what sdrint did with each call: to read, copy or save"));
     lh->addWidget(m_meaningful);
     lh->addStretch();
+    lh->addWidget(raw);
     lh->addWidget(clear);
     lv->addLayout(lh);
     m_log = table({tr("Time"), tr("Protocol"), tr("Text"), tr("×")}, 2);
@@ -272,6 +283,7 @@ SignalTab::SignalTab(AppContext* ctx, quint64 id, QWidget* parent)
             m_log->setRowHidden(r, on && m_log->item(r, 1)->data(Qt::UserRole + 1).toString().isEmpty());
     });
     connect(clear, &QPushButton::clicked, this, [this] { m_log->setRowCount(0); });
+    connect(raw, &QPushButton::clicked, this, &SignalTab::showRawLog);
     connect(m_radio->decoder(id), &decode::Decoder::entries, this, &SignalTab::onEntries);
     connect(ctx->engine()->bus, &dsp::SpectrumBus::rowReady, this, &SignalTab::onRow);
     connect(m_radio, &radio::RadioManager::signalAudio, this, [this](quint64 sig, const QByteArray& pcm) {
@@ -559,6 +571,51 @@ void SignalTab::refresh()
         html += QStringLiteral("</table>");
         m_followInfo->setText(html);
     }
+}
+
+// The decoders' own words, to copy into a message or a bug report.
+void SignalTab::showRawLog()
+{
+    auto* dlg = new QDialog(this);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->resize(1000, 600);
+    auto* v = new QVBoxLayout(dlg);
+    auto* text = new QPlainTextEdit(dlg);
+    text->setReadOnly(true);
+    text->setLineWrapMode(QPlainTextEdit::NoWrap);
+    text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    v->addWidget(text);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, dlg);
+    auto* refresh = buttons->addButton(tr("Refresh"), QDialogButtonBox::ActionRole);
+    auto* copy = buttons->addButton(tr("Copy all"), QDialogButtonBox::ActionRole);
+    auto* save = buttons->addButton(tr("Save…"), QDialogButtonBox::ActionRole);
+    v->addWidget(buttons);
+    const auto load = [this, dlg, text] {
+        const double mhz = m_radio->frequency(m_id) / 1e6;
+        dlg->setWindowTitle(tr("Raw decoder log · %1 MHz").arg(mhz, 0, 'f', 4));
+        text->setPlainText(tr("sdrint %1 · %2 MHz · %3 · lines marked \"call\" are from the followed calls\n")
+                               .arg(QCoreApplication::applicationVersion())
+                               .arg(mhz, 0, 'f', 4)
+                               .arg(QDateTime::currentDateTime().toString(Qt::ISODate))
+                           + m_radio->rawLog(m_id));
+        text->moveCursor(QTextCursor::End);
+    };
+    load();
+    connect(refresh, &QPushButton::clicked, dlg, load);
+    connect(copy, &QPushButton::clicked, dlg, [text] { QGuiApplication::clipboard()->setText(text->toPlainText()); });
+    connect(save, &QPushButton::clicked, dlg, [this, dlg, text] {
+        const QString name = QStringLiteral("sdrint-decoder-log-%1.txt").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")));
+        const QString path = QFileDialog::getSaveFileName(dlg, tr("Save the raw log"),
+                                                          QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(name),
+                                                          tr("Text (*.txt)"));
+        if (path.isEmpty())
+            return;
+        QSaveFile f(path);
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Text) || f.write(text->toPlainText().toUtf8()) < 0 || !f.commit())
+            QMessageBox::warning(dlg, tr("Save the raw log"), tr("It could not be saved: %1").arg(f.errorString()));
+    });
+    connect(buttons, &QDialogButtonBox::rejected, dlg, &QDialog::close);
+    dlg->show();
 }
 
 // ------------------------------------------------------------ what was received
