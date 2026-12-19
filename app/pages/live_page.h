@@ -33,6 +33,7 @@ public:
 
 signals:
     void eventActivated(const sdrint::Event& e);
+    void showOnMap(const QString& source, const QString& sourceId, double lat, double lon);
 
 private:
     EventFilter currentFilter() const;

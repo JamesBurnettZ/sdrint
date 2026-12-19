@@ -112,6 +112,7 @@ MainWindow::MainWindow(AppContext* ctx, QWidget* parent) : QMainWindow(parent), 
     });
     addFixed(QStringLiteral("contacts"), tr("Contacts"), stations);
     connect(live, &LivePage::eventActivated, this, &MainWindow::showEventDetail);
+    connect(live, &LivePage::showOnMap, this, &MainWindow::showOnMap);
     addFixed(QStringLiteral("log"), tr("Log"), live);
     connect(m_tabs, &QTabWidget::tabCloseRequested, this, &MainWindow::closeTab);
     connect(m_tabs, &QTabWidget::currentChanged, this, &MainWindow::currentChanged);
