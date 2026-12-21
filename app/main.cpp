@@ -78,7 +78,7 @@ int main(int argc, char** argv)
     // seconds and quit (works with QT_QPA_PLATFORM=offscreen).
     QCommandLineOption shot(QStringLiteral("screenshot"), QStringLiteral("Save a screenshot of the window and quit."),
                             QStringLiteral("file.png"));
-    QCommandLineOption page(QStringLiteral("page"), QStringLiteral("Page to open (sweep, contacts, log, settings, aprs, adsb, ...)."),
+    QCommandLineOption page(QStringLiteral("page"), QStringLiteral("Page to open (sweep, contacts, scanlist, settings, aprs, adsb, ...)."),
                             QStringLiteral("page"));
     QCommandLineOption themeOpt(QStringLiteral("theme"), QStringLiteral("Theme for this run: system, dark or light."),
                                 QStringLiteral("theme"));

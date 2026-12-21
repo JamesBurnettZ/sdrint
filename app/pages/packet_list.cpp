@@ -1,21 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 SDRInt contributors
-#include "pages/live_page.h"
+#include "pages/packet_list.h"
 
 #include "app_context.h"
 #include "core/export.h"
 #include "helpers.h"
 #include "models/event_model.h"
-#include "models/source_chips.h"
 #include "widgets/map_view.h"
 
 #include <QCheckBox>
-#include <QComboBox>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
-#include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSaveFile>
@@ -34,34 +31,22 @@ constexpr int kMaxRows = 5000;
 constexpr int kLoadRows = 2000;
 }
 
-LivePage::LivePage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ctx)
+PacketList::PacketList(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ctx)
 {
     auto* v = new QVBoxLayout(this);
-    v->setContentsMargins(16, 16, 16, 12);
-    v->setSpacing(10);
+    v->setContentsMargins(0, 4, 0, 0);
+    v->setSpacing(8);
 
     auto* bar = new QHBoxLayout;
     bar->setSpacing(10);
-    m_chips = new SourceChips(this);
-    bar->addWidget(m_chips);
-    bar->addStretch();
-    m_window = new QComboBox(this);
-    bar->addWidget(m_window);
-    v->addLayout(bar);
-    bar = new QHBoxLayout;
-    bar->setSpacing(10);
-    m_text = new QLineEdit(this);
-    m_text->setPlaceholderText(tr("Search call sign, ICAO, text…"));
-    m_text->setClearButtonEnabled(true);
-    m_text->setMinimumWidth(120);
-    bar->addWidget(m_text, 1);
-    m_window->addItem(tr("All time"), 0);
-    m_window->addItem(tr("Last 15 min"), 15);
-    m_window->addItem(tr("Last hour"), 60);
-    m_window->addItem(tr("Last 6 hours"), 360);
-    m_window->addItem(tr("Last 24 hours"), 1440);
-    m_position = new QCheckBox(tr("With position"), this);
-    bar->addWidget(m_position);
+    m_title = heading(tr("All packets"), this);
+    m_title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);   // a long name never widens the window
+    bar->addWidget(m_title, 1);
+    m_all = new QPushButton(tr("Show all"), this);
+    m_all->setToolTip(tr("Show the packets of all contacts again"));
+    m_all->hide();
+    bar->addWidget(m_all);
+    connect(m_all, &QPushButton::clicked, this, [this] { setStation({}, {}); });
     m_pause = new QCheckBox(tr("Pause"), this);
     m_pause->setToolTip(tr("Stop adding new packets to the list (they are still stored)"));
     bar->addWidget(m_pause);
@@ -127,16 +112,7 @@ LivePage::LivePage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
     m_flush = new QTimer(this);
     m_flush->setSingleShot(true);
     m_flush->setInterval(250);
-    connect(m_flush, &QTimer::timeout, this, &LivePage::flushPending);
-    m_textDelay = new QTimer(this);
-    m_textDelay->setSingleShot(true);
-    m_textDelay->setInterval(300);
-    connect(m_textDelay, &QTimer::timeout, this, &LivePage::reload);
-
-    connect(m_chips, &SourceChips::changed, this, &LivePage::reload);
-    connect(m_text, &QLineEdit::textChanged, m_textDelay, qOverload<>(&QTimer::start));
-    connect(m_window, &QComboBox::currentIndexChanged, this, &LivePage::reload);
-    connect(m_position, &QCheckBox::toggled, this, &LivePage::reload);
+    connect(m_flush, &QTimer::timeout, this, &PacketList::flushPending);
     connect(m_pause, &QCheckBox::toggled, this, [this](bool on) {
         if (!on)
             reload();
@@ -173,30 +149,43 @@ LivePage::LivePage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
         if (ok)
             reload();
     });
-    connect(ctx->engine(), &Engine::eventDecoded, this, &LivePage::onEvent);
+    connect(ctx->engine(), &Engine::eventDecoded, this, &PacketList::onEvent);
     reload();
 }
 
-void LivePage::setSearchText(const QString& text)
+void PacketList::setFilter(const Filter& f)
 {
-    m_text->setText(text);
-    m_textDelay->stop();
+    m_filter = f;
     reload();
 }
 
-EventFilter LivePage::currentFilter() const
+void PacketList::setStation(const QString& source, const QString& id, const QString& name)
+{
+    if (id == m_station && source == m_stationSource)
+        return;
+    m_station = id;
+    m_stationSource = source;
+    m_title->setText(id.isEmpty() ? tr("All packets") : tr("Packets of %1").arg(name.isEmpty() || name == id ? id : QStringLiteral("%1 (%2)").arg(name, id)));
+    m_all->setVisible(!id.isEmpty());
+    reload();
+}
+
+EventFilter PacketList::currentFilter() const
 {
     EventFilter f;
-    f.sources = m_chips->sourceBits();
-    f.text = m_text->text().trimmed().left(200);
-    f.windowMs = qint64(m_window->currentData().toInt()) * 60000;
+    f.sources = m_filter.sources;
+    f.station = m_station;
+    f.stationSource = m_stationSource;
+    if (m_station.isEmpty())   // it may have been found by its name, which is not in its packets
+        f.text = m_filter.text.trimmed().left(200);
+    f.windowMs = qint64(m_filter.windowMin) * 60000;
     f.sinceMs = m_clearedMs;
-    f.onlyWithPosition = m_position->isChecked();
+    f.onlyWithPosition = m_filter.onlyWithPosition;
     f.limit = kLoadRows;
     return f;
 }
 
-void LivePage::reload()
+void PacketList::reload()
 {
     m_pending.clear();
     m_loading = true;
@@ -204,7 +193,7 @@ void LivePage::reload()
     updateCount();
 }
 
-void LivePage::onEvent(const Event& e)
+void PacketList::onEvent(const Event& e)
 {
     if (m_pause->isChecked() && !m_loading)
         return;
@@ -215,7 +204,7 @@ void LivePage::onEvent(const Event& e)
         m_flush->start();
 }
 
-void LivePage::flushPending()
+void PacketList::flushPending()
 {
     if (m_loading || m_pending.isEmpty())
         return;
@@ -228,7 +217,7 @@ void LivePage::flushPending()
     updateCount();
 }
 
-void LivePage::updateCount()
+void PacketList::updateCount()
 {
     QString t = tr("%n packet(s)", nullptr, m_model->rowCount());
     if (m_loading)
@@ -241,7 +230,7 @@ void LivePage::updateCount()
     m_count->setText(t);
 }
 
-void LivePage::exportEvents(bool jsonl)
+void PacketList::exportEvents(bool jsonl)
 {
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
     const QString suggested = dir + (jsonl ? QStringLiteral("/sdrint-events.jsonl") : QStringLiteral("/sdrint-events.csv"));

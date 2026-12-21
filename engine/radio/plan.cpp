@@ -36,6 +36,8 @@ Mode guessMode(double hz)
         return Mode::Wfm;
     if ((hz >= 108e6 && hz < 137e6) || (hz >= 225e6 && hz < 400e6))   // airband, military airband
         return Mode::Am;
+    if (hz >= 26.96e6 && hz <= 27.41e6)   // CB
+        return Mode::Am;
     return Mode::Nfm;
 }
 

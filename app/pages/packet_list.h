@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 SDRInt contributors
 //
-// Live: every decoded packet as it arrives (and the stored history), with
-// source chips, text filter, time window, pause, clear, export (CSV / JSON
-// Lines) and a detail dialog per row.
+// The lower half of the Contacts tab: every decoded packet, call and message
+// as it arrives (and the stored history), of everybody or of one contact, with
+// pause, clear, export (CSV / JSON Lines) and a detail dialog per row. What the
+// contacts above it are filtered by applies here too.
 #pragma once
 
 #include "core/event.h"
@@ -11,9 +12,8 @@
 #include <QWidget>
 
 class QCheckBox;
-class QComboBox;
 class QLabel;
-class QLineEdit;
+class QPushButton;
 class QTableView;
 class QTimer;
 
@@ -21,15 +21,22 @@ namespace sdrint::ui {
 
 class AppContext;
 class EventTableModel;
-class SourceChips;
 
-class LivePage : public QWidget {
+class PacketList : public QWidget {
     Q_OBJECT
 public:
-    explicit LivePage(AppContext* ctx, QWidget* parent = nullptr);
+    explicit PacketList(AppContext* ctx, QWidget* parent = nullptr);
 
-    // Shows only this station (used by "Packets" on the Stations page).
-    void setSearchText(const QString& text);
+    struct Filter {
+        int sources = EventFilter::All;
+        QString text;
+        int windowMin = 0;           // 0: all time
+        bool onlyWithPosition = false;
+    };
+    void setFilter(const Filter& f);
+    // Only what this one sent; an empty id: everybody's.
+    void setStation(const QString& source, const QString& id, const QString& name = QString());
+    QString station() const { return m_station; }
 
 signals:
     void eventActivated(const sdrint::Event& e);
@@ -46,14 +53,13 @@ private:
     AppContext* m_ctx;
     EventTableModel* m_model;
     QTableView* m_table;
-    SourceChips* m_chips;
-    QLineEdit* m_text;
-    QComboBox* m_window;
-    QCheckBox* m_position;
+    QLabel* m_title;
+    QPushButton* m_all;
+    Filter m_filter;
+    QString m_station, m_stationSource;
     QCheckBox* m_pause;
     QLabel* m_count;
     QTimer* m_flush;
-    QTimer* m_textDelay;
     QList<Event> m_pending;   // oldest first
     qint64 m_clearedMs = 0;
     int m_request = 0;

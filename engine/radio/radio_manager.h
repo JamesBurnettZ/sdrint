@@ -18,11 +18,17 @@
 // have a dongle of their own: it is kept open between calls, so that following
 // one only takes a retune, and the control channel stays where it is.
 //
+// A scan goes over the scanlist with one dongle and stops where somebody talks,
+// until it is quiet there. For the sharing it counts as one more signal, or
+// goes first when it was asked for last. It and the signal in front are not
+// heard at the same time.
+//
 // Dongles not used by the APRS, ADS-B, ... receivers are taken first. If there
 // is none, those receivers are paused and put back on air afterwards.
 #pragma once
 
 #include "radio/hits.h"
+#include "radio/scanlist.h"
 #include "radio/wide_receiver.h"
 
 #include <QElapsedTimer>
@@ -141,6 +147,36 @@ public:
     QString sweepText() const;
     QString verifyText() const;      // the part of it about what is being verified; empty: nothing
 
+    // scanlist
+    struct ScanStatus {
+        bool on = false;
+        bool running = false;    // it has a dongle
+        QString device;
+        QString text;            // for people
+        double freqHz = 0;       // stopped here; 0: going round
+        Mode mode = Mode::Nfm;
+        bool open = false;       // somebody talks right now
+        double snrDb = 0;
+        QString protocol;        // what it is decoded as; empty: not known
+        int channels = 0;
+    };
+    const QList<ScanEntry>& scanlist() const { return m_scanlist; }
+    void setScanlist(const QList<ScanEntry>& list);   // also while it scans
+    ScanConfig scanConfig() const { return m_scanCfg; }
+    void setScanConfig(const ScanConfig& c);
+    bool startScan(QString* error);
+    void stopScan();
+    bool scanWanted() const { return m_scanOn; }
+    ScanStatus scanStatus() const;
+    void skipScan();             // goes on, and passes over this frequency until the scan is started again
+    int scanSkipped() const { return int(m_scanSkip.size()); }
+    void holdScan(bool on);      // stays on the frequency
+    bool scanHeld() const { return m_scanHold; }
+    void hearScan();             // the scan is heard, not the signal in front
+    QString chosenScanlistDevice() const { return m_scanDevice; }
+    void chooseScanlistDevice(const QString& id);
+    double heardFrequency() const;   // of what the sound comes from; 0: nothing
+
     QStringList pausedSources() const;
     QStringList usedDevices() const;
     QString deviceUse(const QString& deviceId) const;   // "listening to 2 signals", "sweeping"; empty: not used
@@ -151,6 +187,7 @@ signals:
     void signalAudio(quint64 id, const QByteArray& pcm);  // of every one (recording)
     void chunk(const sdrint::radio::SweepChunk& c);
     void event(const sdrint::Event& e);                   // calls, messages, positions
+    void scanlistChanged();
 
 private:
     struct Sig {
@@ -205,6 +242,7 @@ private:
         device::TuneConfig cfg;
         QList<quint64> ids;
         bool sweep = false;
+        bool scan = false;       // has the scanlist; its signal is in ids while it has stopped
         Sweeper sw;
         double center = 0;
         device::OwnerState state = device::OwnerState::Stopped;
@@ -232,6 +270,14 @@ private:
     void endIdentify(Rx& rx);
     void passDone(Rx& rx);
     void endSweepOn(Rx& rx);
+    Rx* scanRx() const;
+    bool scanStopped() const { const Rx* rx = scanRx(); return rx && !rx->ids.isEmpty(); }
+    void planScanlist();
+    void scanOn(Rx& rx);         // goes round (again)
+    void scanStop(Rx& rx, const ScanChannel& c);
+    void onScanChunk(Rx& rx, const SweepChunk& c);
+    void scanTick();
+    bool heard(quint64 id) const;   // does its sound go to the loudspeaker?
     void tick();
     void onGrant(quint64 id, const decode::P25Grant& g);
     void endFollow(Sig& child, const QString& why);
@@ -275,6 +321,18 @@ private:
     QList<double> m_centers;
     quint64 m_sweepSerial = 0;
     QSet<quint64> m_toIdentify;
+
+    QList<ScanEntry> m_scanlist;
+    ScanConfig m_scanCfg;
+    QString m_scanDevice;
+    bool m_scanOn = false, m_scanFirst = false, m_scanHold = false, m_scanHeard = false;
+    quint64 m_scanSig = 0;       // what it listens to; not in m_order
+    QList<ScanChannel> m_scanCh;
+    QList<ScanStep> m_scanSteps;
+    QSet<qint64> m_scanSkip;     // Hz
+    quint64 m_scanSerial = 0;
+    qint64 m_scanSince = 0;      // stopped then, ...
+    qint64 m_scanTalk = 0;       // ... and last heard somebody then; 0: nobody yet
 };
 
 } // namespace sdrint::radio

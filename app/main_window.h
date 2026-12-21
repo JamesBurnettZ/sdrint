@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 SDRInt contributors
 //
-// The window, in two columns. Left: Sweep, Contacts and Log, and behind them a
+// The window, in two columns. Left: Sweep, Contacts and Scanlist, and behind them a
 // tab for every signal and receiver that was opened. Right: the map, which all
 // of them share.
 #pragma once
@@ -31,7 +31,7 @@ class MainWindow : public QMainWindow {
 public:
     explicit MainWindow(AppContext* ctx, QWidget* parent = nullptr);
 
-    void openPage(const QString& id);   // sweep, contacts, log, settings, aprs, adsb, mesh, meshcore
+    void openPage(const QString& id);   // sweep, contacts, scanlist, settings, aprs, adsb, mesh, meshcore
     void openSignal(double hz, radio::Mode mode);
     void openService(const QString& source);
     void restoreTabs();

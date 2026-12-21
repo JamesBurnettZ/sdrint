@@ -9,8 +9,8 @@
 #include "core/version.h"
 #include "helpers.h"
 #include "pages/hits_page.h"
-#include "pages/live_page.h"
 #include "pages/map_page.h"
+#include "pages/scanlist_page.h"
 #include "pages/service_tab.h"
 #include "pages/settings_page.h"
 #include "pages/signal_tab.h"
@@ -103,17 +103,13 @@ MainWindow::MainWindow(AppContext* ctx, QWidget* parent) : QMainWindow(parent), 
     connect(hits, &HitsPage::openService, this, &MainWindow::openService);
     connect(hits, &HitsPage::openRadioSettings, this, &MainWindow::openRadioSettings);
     addFixed(QStringLiteral("sweep"), tr("Sweep"), hits);
-    auto* live = new LivePage(ctx, this);
     auto* stations = new StationsPage(ctx, this);
     connect(stations, &StationsPage::showOnMap, this, &MainWindow::showOnMap);
-    connect(stations, &StationsPage::showPackets, this, [this, live](const QString& id) {
-        live->setSearchText(id);
-        openPage(QStringLiteral("log"));
-    });
+    connect(stations, &StationsPage::eventActivated, this, &MainWindow::showEventDetail);
     addFixed(QStringLiteral("contacts"), tr("Contacts"), stations);
-    connect(live, &LivePage::eventActivated, this, &MainWindow::showEventDetail);
-    connect(live, &LivePage::showOnMap, this, &MainWindow::showOnMap);
-    addFixed(QStringLiteral("log"), tr("Log"), live);
+    auto* scan = new ScanlistPage(ctx, this);
+    connect(scan, &ScanlistPage::openSignal, this, &MainWindow::openSignal);
+    addFixed(QStringLiteral("scanlist"), tr("Scanlist"), scan);
     connect(m_tabs, &QTabWidget::tabCloseRequested, this, &MainWindow::closeTab);
     connect(m_tabs, &QTabWidget::currentChanged, this, &MainWindow::currentChanged);
 
@@ -216,6 +212,8 @@ void MainWindow::openPage(const QString& id)
 {
     if (id == QLatin1String("settings"))
         openSettings();
+    else if (id == QLatin1String("log"))   // it was a tab of its own
+        openPage(QStringLiteral("contacts"));
     else if (m_pages.contains(id))
         m_tabs->setCurrentWidget(m_pages.value(id));
     else if (allSourceIds().contains(id))
@@ -368,7 +366,7 @@ void MainWindow::buildMenus()
     receivers->addAction(tr("&Dongles…"), this, &MainWindow::openRadioSettings);
 
     QMenu* view = menuBar()->addMenu(tr("&View"));
-    const std::pair<QString, QString> pages[] = {{QStringLiteral("sweep"), tr("&Sweep")}, {QStringLiteral("contacts"), tr("&Contacts")}, {QStringLiteral("log"), tr("&Log")}};
+    const std::pair<QString, QString> pages[] = {{QStringLiteral("sweep"), tr("&Sweep")}, {QStringLiteral("contacts"), tr("&Contacts")}, {QStringLiteral("scanlist"), tr("Sc&anlist")}};
     int key = Qt::Key_1;
     for (const auto& [id, title] : pages) {
         QAction* a = view->addAction(title, this, [this, p = id] { openPage(p); });
@@ -443,7 +441,7 @@ void MainWindow::updateStatus()
                                          : parts.join(QStringLiteral(" &nbsp; &nbsp; "));
     if (m_dongles->text() != text)
         m_dongles->setText(text);
-    const double hz = e->radio->frequency(e->radio->focused());
+    const double hz = e->radio->heardFrequency();
     const QString playing = m_audio->problem().isEmpty() ? (hz > 0 ? tr("Sound: %1").arg(hz / 1e6, 0, 'f', 4) : QString()) : m_audio->problem();
     if (m_playing->text() != playing)
         m_playing->setText(playing);

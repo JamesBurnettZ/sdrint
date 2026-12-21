@@ -32,6 +32,8 @@ bool EventFilter::matches(const Event& e, qint64 nowMs) const
         return false;
     if (onlyWithPosition && !e.hasPosition())
         return false;
+    if (!station.isEmpty() && (e.sourceId != station || e.source != stationSource))
+        return false;
     if (sinceMs > 0 && e.tsMs <= sinceMs)
         return false;
     if (windowMs > 0 && e.tsMs < nowMs - windowMs)

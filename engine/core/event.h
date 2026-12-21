@@ -78,6 +78,7 @@ struct EventFilter {
     qint64 windowMs = 0;      // 0 = all time, else only events newer than now - windowMs
     qint64 sinceMs = 0;       // 0 = no limit, else only events after this time (Live Feed "Clear")
     bool onlyWithPosition = false;
+    QString station, stationSource;   // only what this one sent; empty: everybody's
     int limit = 5000;
 
     bool matches(const Event& e, qint64 nowMs) const;

@@ -112,6 +112,13 @@ void RadioManager::load(const QString& dir)
         const SweepConfig s = SweepConfig::fromJson(o.value(QStringLiteral("sweep")).toObject());
         if (!s.ranges.isEmpty())
             m_sweepCfg = s;
+        const QJsonObject scan = o.value(QStringLiteral("scan")).toObject();
+        m_scanCfg = ScanConfig::fromJson(scan.value(QStringLiteral("config")).toObject());
+        m_scanDevice = scan.value(QStringLiteral("device")).toString();
+        for (const QJsonValue& v : scan.value(QStringLiteral("list")).toArray())
+            if (const ScanEntry e = ScanEntry::fromJson(v.toObject()); e.valid())
+                m_scanlist.append(e);
+        emit scanlistChanged();
     }
     m_hits->load(QDir(dir).filePath(QStringLiteral("hits.json")));
 }
@@ -120,10 +127,14 @@ void RadioManager::save() const
 {
     if (m_dir.isEmpty())
         return;
+    QJsonArray list;
+    for (const ScanEntry& e : m_scanlist)
+        list.append(e.toJson());
+    const QJsonObject scan{{QStringLiteral("config"), m_scanCfg.toJson()}, {QStringLiteral("device"), m_scanDevice}, {QStringLiteral("list"), list}};
     QSaveFile f(QDir(m_dir).filePath(QStringLiteral("radio.json")));
     if (f.open(QIODevice::WriteOnly)) {
         f.write(QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("config"), m_cfg.toJson()},
-                                          {QStringLiteral("sweep"), m_sweepCfg.toJson()},
+                                          {QStringLiteral("sweep"), m_sweepCfg.toJson()}, {QStringLiteral("scan"), scan},
                                           {QStringLiteral("sweepDevices"), QJsonArray::fromStringList(m_sweepDevices)}}).toJson());
         f.commit();
     }
@@ -205,7 +216,7 @@ void RadioManager::hookDecoder(Sig* s)
             return;
         const quint64 top = s->parent ? s->parent : id;
         emit signalAudio(top, pcm);
-        if (top == m_focus)
+        if (heard(top))
             emit audio(pcm);
     });
     connect(s->dec, &decode::Decoder::position, this, &RadioManager::event);
@@ -233,7 +244,7 @@ quint64 RadioManager::open(double hz, Mode mode)
     hookDecoder(s.get());
     m_focus = s->id;
     m_yielded = false;
-    m_sweepFirst = false;
+    m_sweepFirst = m_scanFirst = m_scanHeard = false;
     replanSoon();
     return s->id;
 }
@@ -255,12 +266,14 @@ void RadioManager::close(quint64 id)
     if (m_focus == id)
         m_focus = m_order.isEmpty() ? 0 : m_order.last();
     if (m_order.isEmpty())
-        m_sweepFirst = true;
+        m_sweepFirst = !m_scanFirst;
     replanSoon();
 }
 
 void RadioManager::focus(quint64 id)
 {
+    if (m_order.contains(id))
+        m_scanHeard = false;
     if (id == m_focus || !m_sigs.contains(id))
         return;
     m_focus = id;
@@ -275,7 +288,7 @@ void RadioManager::listen(quint64 id)
     m_focus = id;
     m_yielded = false;
     m_yieldedDevices.remove(m_sigs[id]->device);
-    m_sweepFirst = false;
+    m_sweepFirst = m_scanFirst = m_scanHeard = false;
     for (const auto& rx : std::as_const(m_rx))
         rx->retryAt = 0;
     replanSoon();
@@ -294,6 +307,8 @@ void RadioManager::chooseDevice(quint64 id, const QString& dev)
     m_focus = id;
     if (!dev.isEmpty() && sweepDevices().contains(dev))
         m_sweepFirst = false;
+    if (const Rx* rx = scanRx(); rx && rx->device == dev)
+        m_scanFirst = false;
     replan();
 }
 
@@ -306,6 +321,7 @@ void RadioManager::chooseSweepDevices(const QStringList& ids)
         m_yieldedDevices.remove(d);
     if (m_sweepOn) {
         m_sweepFirst = true;
+        m_scanFirst = false;
         m_yielded = false;
     }
     save();
@@ -423,6 +439,9 @@ RadioManager::Status RadioManager::status(quint64 id) const
     } else if (m_ctl->dongleCount() == 0) {
         st.state = State::NoDongle;
         st.text = tr("No usable dongle");
+    } else if (const Rx* rx = scanRx(); rx && (sweepers().size() + 1 == m_rx.size() || (s && s->device == rx->device))) {
+        st.state = State::Sweeping;
+        st.text = tr("Paused while the scanlist is scanned");
     } else if (m_sweepOn && !sweepers().isEmpty() && (sweepers().size() == m_rx.size() || (s && sweepDevices().contains(s->device)))) {
         st.state = State::Sweeping;
         st.text = tr("Paused while sweeping");
@@ -515,7 +534,7 @@ std::shared_ptr<RadioManager::Rx> RadioManager::makeRx(const QString& device)
             return;
         const Sig* c = sig(s->child);
         emit signalAudio(id, pcm);
-        if (id == m_focus && !(c && c->active))
+        if (heard(id) && !(c && c->active))
             emit audio(pcm);
     });
     connect(rx->sink.get(), &WideReceiver::tapped, this, [this](quint64 id, const decode::TapPtr& b) {
@@ -542,6 +561,7 @@ void RadioManager::releaseRx(const std::shared_ptr<Rx>& rx, bool giveBack)
 {
     rx->sink->disconnect(this);
     endSweepOn(*rx);
+    rx->scan = false;
     m_rx.removeAll(rx);
     m_arb->stop(rx->owner);
     if (giveBack)
@@ -593,6 +613,7 @@ void RadioManager::replan()
         bool sweep = false;
         QString want;     // the dongle chosen for it; empty: any
         QString device;   // the one it gets
+        bool scan = false;    // the scanlist
         bool spare = false;   // helps the sweep if a dongle is left over
         quint64 callsOf = 0;  // only for the calls of this control channel; no ids: between calls
     };
@@ -641,6 +662,15 @@ void RadioManager::replan()
             fits({c ? c->id : id}, &j.center);   // between calls it stays where the last one was
             jobs.insert(++i, j);
         }
+    }
+    if (m_scanOn) {
+        qsizetype at = m_scanFirst || jobs.isEmpty() ? 0 : 1;
+        while (at > 0 && at < jobs.size() && jobs[at].callsOf)
+            ++at;
+        Job s;
+        s.scan = true;
+        s.want = usable(m_scanDevice) ? m_scanDevice : QString();
+        jobs.insert(at, s);
     }
     bool sweepChosen = false;   // it runs on the dongles picked for it and no others
     if (m_sweepOn) {
@@ -735,7 +765,7 @@ void RadioManager::replan()
                 j.device = m_scanner;
             for (const auto& rx : std::as_const(m_rx))
                 if (j.device.isEmpty() && pool.contains(rx->device) && !taken.contains(rx->device) && !reserved.contains(rx->device)
-                    && (j.sweep ? rx->sweep : !rx->sweep && rx->ids.contains(j.ids.first())))
+                    && (j.sweep ? rx->sweep : j.scan ? rx->scan : !rx->sweep && !rx->scan && rx->ids.contains(j.ids.first())))
                     j.device = rx->device;
             for (const bool others : {false, true})   // rather not one that is wanted further down
                 for (const QString& d : std::as_const(pool))
@@ -745,7 +775,7 @@ void RadioManager::replan()
         if (!j.device.isEmpty())
             taken.append(j.device);
     }
-    const bool short_ = std::any_of(jobs.begin(), jobs.end(), [](const Job& j) { return j.device.isEmpty() && !j.spare && !j.callsOf; });
+    const bool short_ = std::any_of(jobs.begin(), jobs.end(), [](const Job& j) { return j.device.isEmpty() && !j.spare && !j.callsOf && !j.scan; });
     jobs.removeIf([](const Job& j) { return j.device.isEmpty(); });
     m_turn.setInterval(std::max(5, m_cfg.turnsSec) * 1000);
     if (turns && short_) {
@@ -762,6 +792,11 @@ void RadioManager::replan()
     for (const auto& rx : std::as_const(m_rx))   // the sweep moves to another dongle
         if (rx->sweep && std::none_of(jobs.begin(), jobs.end(), [&](const Job& j) { return j.sweep && j.device == rx->device; })) {
             endSweepOn(*rx);
+        }
+    for (const auto& rx : std::as_const(m_rx))   // and the scan
+        if (rx->scan && std::none_of(jobs.begin(), jobs.end(), [&](const Job& j) { return j.scan && j.device == rx->device; })) {
+            rx->scan = false;
+            rx->ids.clear();
         }
     const qint64 now = nowMs();
     for (const Job& job : std::as_const(jobs)) {
@@ -780,6 +815,12 @@ void RadioManager::replan()
             rx->ids.clear();
             if (rx->center <= 0)
                 rx->center = m_centers.value(0, 100e6);
+        } else if (job.scan) {
+            endSweepOn(*rx);
+            if (!rx->scan) {
+                rx->scan = true;
+                scanOn(*rx);
+            }
         } else {
             endSweepOn(*rx);
             rx->ids = job.ids;
@@ -854,6 +895,8 @@ QString RadioManager::deviceUse(const QString& device) const
         for (const quint64 id : rx->ids)
             if (const Sig* s = sig(id))
                 f << mhz(s->freqHz);
+        if (rx->scan)
+            return f.isEmpty() ? tr("scanning") : tr("scanning, on %1").arg(f.first());
         return f.isEmpty() ? tr("ready for calls") : f.join(QStringLiteral(", "));
     }
     return {};
@@ -892,6 +935,7 @@ bool RadioManager::startSweep(const SweepConfig& c, QString* error)
     m_toIdentify.clear();
     m_sweepOn = true;
     m_sweepFirst = true;
+    m_scanFirst = false;
     m_yielded = false;
     for (const QString& d : std::as_const(m_sweepDevices))
         m_yieldedDevices.remove(d);
@@ -1059,6 +1103,10 @@ QString RadioManager::sweepText() const
 
 void RadioManager::onChunk(const QString& device, const SweepChunk& c)
 {
+    if (Rx* rx = scanRx(); rx && rx->device == device) {
+        onScanChunk(*rx, c);
+        return;
+    }
     Rx* rx = nullptr;
     for (Rx* x : sweepers())
         if (x->device == device)
@@ -1297,6 +1345,267 @@ void RadioManager::learnFrom(quint64 hit, const decode::Decoder* d, const Modula
     }
 }
 
+// ------------------------------------------------------------ scanlist
+
+RadioManager::Rx* RadioManager::scanRx() const
+{
+    for (const auto& rx : m_rx)
+        if (rx->scan)
+            return rx.get();
+    return nullptr;
+}
+
+void RadioManager::planScanlist()
+{
+    m_scanCh = scanChannels(m_scanlist, m_scanSkip);
+    m_scanSteps = planScan(m_scanCh);
+}
+
+void RadioManager::setScanlist(const QList<ScanEntry>& list)
+{
+    m_scanlist = list;
+    save();
+    emit scanlistChanged();
+    if (!m_scanOn)
+        return;
+    planScanlist();
+    if (m_scanCh.isEmpty()) {
+        stopScan();
+        return;
+    }
+    Rx* rx = scanRx();
+    const Sig* s = sig(m_scanSig);
+    // it stays where it is if that is still on the list
+    if (rx && !(scanStopped() && std::any_of(m_scanCh.cbegin(), m_scanCh.cend(), [&](const ScanChannel& c) { return c.freqHz == s->freqHz && c.mode == s->mode; })))
+        scanOn(*rx);
+    emit changed();
+}
+
+void RadioManager::setScanConfig(const ScanConfig& c)
+{
+    m_scanCfg = c;
+    save();
+    if (Sig* s = sig(m_scanSig))
+        s->squelchDb = c.squelchDb;
+    if (Rx* rx = scanRx(); rx && !rx->ids.isEmpty())
+        applyChannels(*rx);
+}
+
+bool RadioManager::startScan(QString* error)
+{
+    m_scanSkip.clear();
+    planScanlist();
+    QString why;
+    if (m_scanCh.isEmpty())
+        why = m_scanlist.isEmpty() ? tr("The scanlist is empty: add a frequency, a range or one of the lists.") : tr("Nothing on the scanlist is ticked.");
+    else if (m_scanCh.size() > kMaxScanChannels)
+        why = tr("These are %1 channels; %2 at most can be scanned. Untick a range or give it a wider step.").arg(m_scanCh.size()).arg(kMaxScanChannels);
+    else if (m_ctl->dongleCount() == 0)
+        why = tr("No usable dongle is connected.");
+    if (!why.isEmpty()) {
+        if (error)
+            *error = why;
+        return false;
+    }
+    if (!m_scanSig) {
+        auto s = std::make_shared<Sig>();
+        s->id = m_scanSig = m_next++;
+        s->freqHz = m_scanCh.first().freqHz;
+        s->squelchDb = m_scanCfg.squelchDb;
+        m_sigs.insert(s->id, s);
+        hookDecoder(s.get());
+    }
+    m_scanOn = m_scanFirst = m_scanHeard = true;
+    m_scanHold = false;
+    m_sweepFirst = false;
+    m_yielded = false;
+    m_yieldedDevices.remove(m_scanDevice);
+    if (Rx* rx = scanRx())
+        scanOn(*rx);
+    replanSoon();
+    emit changed();
+    return true;
+}
+
+void RadioManager::stopScan()
+{
+    if (!m_scanOn)
+        return;
+    m_scanOn = m_scanFirst = m_scanHold = m_scanHeard = false;
+    if (Rx* rx = scanRx()) {   // the next plan gives the dongle to others, or back
+        rx->ids.clear();
+        rx->sink->setChannels({}, rx->center);
+    }
+    if (Sig* s = sig(m_scanSig)) {
+        s->dec->stop();
+        s->dec->deleteLater();
+        m_sigs.remove(m_scanSig);
+    }
+    m_scanSig = 0;
+    save();
+    replanSoon();
+    emit changed();
+}
+
+void RadioManager::chooseScanlistDevice(const QString& id)
+{
+    if (id == m_scanDevice)
+        return;
+    m_scanDevice = id;
+    m_yieldedDevices.remove(id);
+    if (m_scanOn) {
+        m_scanFirst = true;
+        m_sweepFirst = false;
+        m_yielded = false;
+    }
+    save();
+    replan();
+}
+
+void RadioManager::hearScan()
+{
+    m_scanHeard = m_scanOn;
+}
+
+bool RadioManager::heard(quint64 id) const
+{
+    if (!m_scanOn || !scanRx())
+        return id == m_focus;
+    const Sig* f = sig(m_focus);
+    const bool scan = m_scanHeard || !f || !(rxOf(m_focus) || rxOf(f->child));   // or the signal in front is silent anyway
+    return id == (scan ? m_scanSig : m_focus);
+}
+
+double RadioManager::heardFrequency() const
+{
+    return heard(m_scanSig) && m_scanSig ? (scanStopped() ? frequency(m_scanSig) : 0) : frequency(m_focus);
+}
+
+void RadioManager::scanOn(Rx& rx)
+{
+    if (m_scanSteps.isEmpty())
+        return;
+    m_scanHold = false;
+    rx.ids.clear();
+    SweepPlan p;
+    for (const ScanStep& s : std::as_const(m_scanSteps))
+        p.centersHz.append(s.centerHz);
+    p.dwellMs = 60;
+    p.serial = m_scanSerial = ++m_sweepSerial;
+    rx.center = p.centersHz.first();
+    rx.sink->setSweep(p);
+    emit changed();
+}
+
+void RadioManager::onScanChunk(Rx& rx, const SweepChunk& c)
+{
+    if (!m_scanOn || c.serial != m_scanSerial || !rx.ids.isEmpty() || c.step >= m_scanSteps.size())
+        return;
+    const int i = busyChannel(c.db, c.binHz, c.centerHz, m_scanCh, m_scanSteps[c.step].channels, m_scanCfg.squelchDb);
+    if (i >= 0)
+        scanStop(rx, m_scanCh[i]);
+}
+
+void RadioManager::scanStop(Rx& rx, const ScanChannel& c)
+{
+    Sig* s = sig(m_scanSig);
+    if (!s)
+        return;
+    s->freqHz = c.freqHz;
+    s->mode = c.mode;
+    s->squelchDb = m_scanCfg.squelchDb;
+    s->cls.reset();
+    rx.ids = {s->id};
+    fits(rx.ids, &rx.center);
+    applyChannels(rx);
+    m_scanSince = nowMs();
+    m_scanTalk = 0;
+    emit changed();
+}
+
+void RadioManager::scanTick()
+{
+    Rx* rx = scanRx();
+    const Sig* s = sig(m_scanSig);
+    if (!rx || !s || rx->ids.isEmpty() || rx->state != device::OwnerState::Running)
+        return;
+    const qint64 now = nowMs();
+    const VfoState st = rx->sink->states().value(s->id);
+    if (st.lastOpenMs >= m_scanSince) {
+        const bool first = !m_scanTalk;
+        m_scanTalk = st.open ? now : st.lastOpenMs;
+        for (ScanEntry& e : m_scanlist)
+            if (e.on && e.covers(s->freqHz)) {
+                e.lastMs = m_scanTalk;
+                e.lastHz = s->freqHz;
+                e.heard += first;
+            }
+        emit scanlistChanged();
+    }
+    // what was only a crackle is left at once
+    const bool over = m_scanTalk ? now - m_scanTalk > m_scanCfg.resumeSec * 1000 : now - m_scanSince > 700;
+    if (over && !st.open && !m_scanHold)
+        scanOn(*rx);
+}
+
+void RadioManager::skipScan()
+{
+    Rx* rx = scanRx();
+    if (!rx || rx->ids.isEmpty())
+        return;
+    m_scanSkip.insert(std::llround(frequency(m_scanSig)));
+    planScanlist();
+    if (m_scanCh.isEmpty())   // that was the last one
+        stopScan();
+    else
+        scanOn(*rx);
+}
+
+void RadioManager::holdScan(bool on)
+{
+    m_scanHold = on && scanStopped();
+    emit changed();
+}
+
+RadioManager::ScanStatus RadioManager::scanStatus() const
+{
+    ScanStatus st;
+    st.on = m_scanOn;
+    st.channels = int(m_scanCh.size());
+    if (!m_scanOn)
+        return st;
+    const Rx* rx = scanRx();
+    if (!rx) {
+        st.text = m_ctl->dongleCount() == 0 ? tr("No usable dongle")
+                                            : tr("Paused: the dongle is in use. Pick another one, or stop and start the scan to take it.");
+        return st;
+    }
+    st.device = rx->device;
+    if (rx->state == device::OwnerState::Error) {
+        st.text = rx->message;
+        return st;
+    }
+    if (rx->state != device::OwnerState::Running) {
+        st.text = tr("Starting…");
+        return st;
+    }
+    st.running = true;
+    const Sig* s = sig(m_scanSig);
+    if (rx->ids.isEmpty() || !s) {
+        st.text = tr("Scanning %n channel(s)", nullptr, st.channels);
+        return st;
+    }
+    const VfoState v = rx->sink->states().value(s->id);
+    st.freqHz = s->freqHz;
+    st.mode = s->mode;
+    st.open = v.open;
+    st.snrDb = v.snrDb;
+    if (s->dec && std::fabs(s->dec->frequency() - s->freqHz) < 1)
+        st.protocol = s->dec->protocol();
+    st.text = m_scanHold ? tr("Held") : v.open ? tr("Listening") : tr("Waiting for a reply");
+    return st;
+}
+
 // ------------------------------------------------------------ following calls
 
 void RadioManager::setFollow(quint64 id, bool on)
@@ -1325,6 +1634,8 @@ void RadioManager::chooseFollowDevice(quint64 id, const QString& dev)
     m_yieldedDevices.remove(dev);   // asked for: taken from whoever has it
     if (!dev.isEmpty() && sweepDevices().contains(dev))
         m_sweepFirst = false;
+    if (const Rx* rx = scanRx(); rx && rx->device == dev)
+        m_scanFirst = false;
     replan();
 }
 
@@ -1525,6 +1836,7 @@ void RadioManager::tick()
         if (!m_sweepOn)
             break;
     }
+    scanTick();
     const qint64 now = nowMs();
     for (const auto& s : std::as_const(m_sigs)) {
         if (s->parent) {

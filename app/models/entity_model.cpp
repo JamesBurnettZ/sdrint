@@ -188,11 +188,19 @@ void EntityFilterProxy::setText(const QString& text)
     invalidateFilter();
 }
 
+void EntityFilterProxy::setOnlyWithPosition(bool on)
+{
+    m_onlyWithPosition = on;
+    invalidateFilter();
+}
+
 bool EntityFilterProxy::filterAcceptsRow(int row, const QModelIndex&) const
 {
     auto* m = static_cast<EntityTableModel*>(sourceModel());
     const EntityState& e = m->entityAt(row);
     if (!m_allSources && !m_sources.contains(e.source))
+        return false;
+    if (m_onlyWithPosition && !(e.lat && e.lon))
         return false;
     if (m_text.isEmpty())
         return true;

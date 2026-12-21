@@ -43,8 +43,8 @@ you look at). On the left are the tabs:
 | Tab | What it shows |
 |---|---|
 | **Sweep** | The sweep and the list of everything found or typed in. Double-click a hit to open it. *Mark all as known* makes later finds stand out as new; *Learn my noise* ignores what the dongle itself produces. |
-| **Contacts** | Each station, aircraft, node or radio once. Includes the offline aircraft lookup. |
-| **Log** | Every decoded packet, call and message. Export to CSV or JSON Lines. |
+| **Contacts** | Above, each station, aircraft, node or radio once; below, every decoded packet, call and message. Click a contact to see only its packets, and *Show all* to go back. One search and filter for both. Export to CSV or JSON Lines. Includes the offline aircraft lookup. |
+| **Scanlist** | Your own list of frequencies and ranges, and a scan that goes over it and stops where somebody talks (below). |
 | *a tab per signal* | Spectrum and waterfall (click to tune, Ctrl+click for a new tab, wheel to zoom where the mouse is), sound, recording, and the views that suit the signal: calls, talkgroups and radios for voice systems, messages, sensors, or the list of transmissions. |
 
 The mouse works the same way in the spectrum of the APRS, Meshtastic and MeshCore
@@ -57,6 +57,15 @@ they send proves it: P25 (Phase 1 control channels, which Phase 2 systems use
 too), DMR Tier III and Connect Plus, NXDN and EDACS. The *Control* filter shows
 only those. Nothing in an analog net tells its net control station apart:
 right-click it and choose *Mark as control*.
+
+**Scanlist:** type in a frequency (`462.5625`) or a range (`462.55-462.725`), or
+add all channels of **FRS**, **GMRS**, **GMRS Input** (what radios send to the
+repeaters) or **CB** with one button. FRS and GMRS share their 22 frequencies, so
+these are listed once, with both names. *Start scan* goes over the ticked lines,
+plays what it finds and goes on when it has been quiet for a few seconds. *Hold*
+stays on a frequency, *Skip* passes over it until the scan is started again. Unlike
+a sweep, a scan needs no proof of what a signal is: it stops at anything above
+the squelch, analog voice included.
 
 The dot on a signal's tab: green = something is on the air now, teal =
 listening, grey = waiting for a dongle.

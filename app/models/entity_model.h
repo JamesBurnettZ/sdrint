@@ -46,6 +46,7 @@ public:
     using QSortFilterProxyModel::QSortFilterProxyModel;
     void setSources(const QStringList& sources);
     void setText(const QString& text);
+    void setOnlyWithPosition(bool on);
 
 protected:
     bool filterAcceptsRow(int row, const QModelIndex& parent) const override;
@@ -53,6 +54,7 @@ protected:
 private:
     QSet<QString> m_sources;
     bool m_allSources = true;
+    bool m_onlyWithPosition = false;
     QString m_text;
 };
 

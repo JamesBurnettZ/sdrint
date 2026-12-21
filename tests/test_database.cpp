@@ -99,6 +99,15 @@ private slots:
         lf.text = QStringLiteral("ual");
         QVERIFY(lf.matches(evs[2], now));
         QVERIFY(!lf.matches(evs[0], now));
+        // of one station, as it is also in the SQL
+        lf = EventFilter{};
+        lf.station = evs[2].sourceId;
+        lf.stationSource = evs[2].source;
+        QVERIFY(lf.matches(evs[2], now));
+        QVERIFY(!lf.matches(evs[0], now));
+        QCOMPARE(db.queryEvents(lf, now).size(), 1);
+        lf.stationSource = QStringLiteral("mesh");
+        QCOMPARE(db.queryEvents(lf, now).size(), 0);
     }
 
     void entityState()

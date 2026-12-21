@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 SDRInt contributors
 //
-// Stations: each station / aircraft / node once, with packet count and
-// first / last seen, sortable and filterable, plus the offline aircraft
-// lookup (FAA registry, worldwide database, learned aircraft).
+// The Contacts tab. Above: each station / aircraft / node once, with packet
+// count and first / last seen, sortable, plus the offline aircraft lookup (FAA
+// registry, worldwide database, learned aircraft). Below: the packets of all of
+// them, or of the one that was clicked. One filter for both.
 #pragma once
+
+#include "core/event.h"
 
 #include <QWidget>
 
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -20,6 +24,7 @@ namespace sdrint::ui {
 class AppContext;
 class EntityFilterProxy;
 class EntityTableModel;
+class PacketList;
 class SourceChips;
 
 class StationsPage : public QWidget {
@@ -29,13 +34,14 @@ public:
 
 signals:
     void showOnMap(const QString& source, const QString& sourceId, double lat, double lon);
-    // "Packets": the Live page filtered to this station.
-    void showPackets(const QString& sourceId);
+    void eventActivated(const sdrint::Event& e);
 
 protected:
     void showEvent(QShowEvent* e) override;
 
 private:
+    void showPackets(const QString& source, const QString& sourceId);
+    void applyFilter();
     void reload();
     void updateCount();
     void lookup();
@@ -50,6 +56,9 @@ private:
     SourceChips* m_chips;
     QLineEdit* m_text;
     QComboBox* m_window;
+    QCheckBox* m_position;
+    PacketList* m_packets;
+    QTimer* m_textDelay;
     QLabel* m_count;
     QTimer* m_refresh;
     QTimer* m_soon;

@@ -5,13 +5,16 @@
 #include "adsb/aircraft_db.h"
 #include "adsb/learned_db.h"
 #include "app_context.h"
+#include "core/app_paths.h"
 #include "helpers.h"
 #include "models/entity_model.h"
 #include "models/source_chips.h"
+#include "pages/packet_list.h"
 #include "services/aircraft_update.h"
 #include "theme.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
 #include <QFormLayout>
@@ -24,6 +27,7 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QShowEvent>
+#include <QSplitter>
 #include <QTableView>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -110,11 +114,8 @@ StationsPage::StationsPage(AppContext* ctx, QWidget* parent) : QWidget(parent), 
     bar->setSpacing(10);
     m_chips = new SourceChips(this);
     bar->addWidget(m_chips);
-    m_text = new QLineEdit(this);
-    m_text->setPlaceholderText(tr("Filter…"));
-    m_text->setClearButtonEnabled(true);
-    bar->addWidget(m_text, 1);
-    bar->addWidget(mutedLabel(tr("Seen in"), this));
+    bar->addStretch();
+    bar->addWidget(mutedLabel(tr("Heard in"), this));
     m_window = new QComboBox(this);
     m_window->addItem(tr("15 min"), 15);
     m_window->addItem(tr("1 hour"), 60);
@@ -124,6 +125,23 @@ StationsPage::StationsPage(AppContext* ctx, QWidget* parent) : QWidget(parent), 
     m_window->setCurrentIndex(1);
     bar->addWidget(m_window);
     v->addLayout(bar);
+    bar = new QHBoxLayout;
+    bar->setSpacing(10);
+    m_text = new QLineEdit(this);
+    m_text->setPlaceholderText(tr("Search call sign, ICAO, text…"));
+    m_text->setClearButtonEnabled(true);
+    m_text->setMinimumWidth(120);
+    bar->addWidget(m_text, 1);
+    m_position = new QCheckBox(tr("With position"), this);
+    bar->addWidget(m_position);
+    v->addLayout(bar);
+
+    auto* split = new QSplitter(Qt::Vertical, this);   // the contacts above, their packets below
+    split->setChildrenCollapsible(false);
+    auto* top = new QWidget(split);
+    auto* tv = new QVBoxLayout(top);
+    tv->setContentsMargins(0, 0, 0, 2);
+    tv->setSpacing(6);
 
     m_model = new EntityTableModel(this);
     m_proxy = new EntityFilterProxy(this);
@@ -156,9 +174,25 @@ StationsPage::StationsPage(AppContext* ctx, QWidget* parent) : QWidget(parent), 
     m_table->setColumnWidth(EntityTableModel::Position, cw * 19);
     m_table->setColumnWidth(EntityTableModel::FirstSeen, cw * 20);
     m_table->setColumnWidth(EntityTableModel::LastSeen, cw * 12);
-    v->addWidget(m_table, 1);
+    m_table->setMinimumHeight(80);
+    tv->addWidget(m_table, 1);
     m_count = mutedLabel(QString(), this);
-    v->addWidget(m_count);
+    tv->addWidget(m_count);
+    split->addWidget(top);
+    m_packets = new PacketList(ctx, split);
+    split->addWidget(m_packets);
+    split->handle(1)->setToolTip(tr("Drag to resize the contacts and the packets"));
+    const QString key = QStringLiteral("window/contactsSplit");
+    if (!split->restoreState(AppPaths::settings()->value(key).toByteArray()))
+        split->setSizes({400, 400});
+    connect(split, &QSplitter::splitterMoved, this, [split, key] { AppPaths::settings()->setValue(key, split->saveState()); });
+    v->addWidget(split, 1);
+    connect(m_packets, &PacketList::eventActivated, this, &StationsPage::eventActivated);
+    connect(m_packets, &PacketList::showOnMap, this, &StationsPage::showOnMap);
+    connect(m_table, &QTableView::clicked, this, [this](const QModelIndex& i) {
+        const EntityState& e = m_model->entityAt(m_proxy->mapToSource(i).row());
+        showPackets(e.source, e.sourceId);
+    });
 
     connect(m_table, &QTableView::activated, this,
             [this](const QModelIndex& i) { activateRow(m_proxy->mapToSource(i).row()); });
@@ -166,12 +200,28 @@ StationsPage::StationsPage(AppContext* ctx, QWidget* parent) : QWidget(parent), 
     connect(m_chips, &SourceChips::changed, this, [this] {
         m_proxy->setSources(m_chips->selected());
         updateCount();
+        applyFilter();
     });
+    m_textDelay = new QTimer(this);   // the packets are searched in the database
+    m_textDelay->setSingleShot(true);
+    m_textDelay->setInterval(300);
+    connect(m_textDelay, &QTimer::timeout, this, &StationsPage::applyFilter);
     connect(m_text, &QLineEdit::textChanged, this, [this](const QString& t) {
         m_proxy->setText(t);
         updateCount();
+        m_packets->setStation({}, {});   // a new search is among all
+        m_textDelay->start();
     });
-    connect(m_window, &QComboBox::currentIndexChanged, this, &StationsPage::reload);
+    connect(m_position, &QCheckBox::toggled, this, [this](bool on) {
+        m_proxy->setOnlyWithPosition(on);
+        updateCount();
+        applyFilter();
+    });
+    connect(m_window, &QComboBox::currentIndexChanged, this, [this] {
+        reload();
+        applyFilter();
+    });
+    applyFilter();
 
     DatabaseService* db = ctx->engine()->db;
     connect(db, &DatabaseService::entitiesResult, this, [this](int id, const QList<EntityState>& list) {
@@ -212,6 +262,22 @@ void StationsPage::showEvent(QShowEvent* e)
     updateDbInfo();
 }
 
+void StationsPage::applyFilter()
+{
+    PacketList::Filter f;
+    f.sources = m_chips->sourceBits();
+    f.text = m_text->text();
+    f.windowMin = m_window->currentData().toInt();
+    f.onlyWithPosition = m_position->isChecked();
+    m_packets->setFilter(f);
+}
+
+void StationsPage::showPackets(const QString& source, const QString& sourceId)
+{
+    const EntityState* e = m_model->find(source, sourceId);
+    m_packets->setStation(source, sourceId, e ? e->name : QString());
+}
+
 void StationsPage::reload()
 {
     m_request = m_ctx->engine()->db->requestEntities(qint64(m_window->currentData().toInt()) * 60000);
@@ -220,7 +286,7 @@ void StationsPage::reload()
 void StationsPage::updateCount()
 {
     m_count->setText(tr("%n station(s)", nullptr, m_proxy->rowCount())
-                     + tr(" · double-click for the map · right-click for more"));
+                     + tr(" · click one to see only its packets, double-click for the map, right-click for more"));
 }
 
 void StationsPage::updateDbInfo()
@@ -236,7 +302,7 @@ void StationsPage::activateRow(int row)
     if (e.lat && e.lon)
         emit showOnMap(e.source, e.sourceId, *e.lat, *e.lon);
     else
-        emit showPackets(e.sourceId);
+        showPackets(e.source, e.sourceId);
 }
 
 void StationsPage::contextMenu(const QPoint& pos)
@@ -249,7 +315,7 @@ void StationsPage::contextMenu(const QPoint& pos)
     QAction* map = menu.addAction(tr("Show on map"));
     map->setEnabled(e.lat && e.lon);
     connect(map, &QAction::triggered, this, [this, e] { emit showOnMap(e.source, e.sourceId, *e.lat, *e.lon); });
-    menu.addAction(tr("Show packets"), this, [this, e] { emit showPackets(e.sourceId); });
+    menu.addAction(tr("Show packets"), this, [this, e] { showPackets(e.source, e.sourceId); });
     if (e.source == kSourceAdsb)
         menu.addAction(tr("Look up aircraft"), this, [this, e] {
             m_query->setText(e.sourceId);
@@ -367,7 +433,7 @@ void StationsPage::lookup()
         actions->addStretch();
         if (seen) {
             auto* pk = new QPushButton(tr("Packets"), box);
-            connect(pk, &QPushButton::clicked, this, [this, hex] { emit showPackets(hex); });
+            connect(pk, &QPushButton::clicked, this, [this, hex] { showPackets(kSourceAdsb, hex); });
             actions->addWidget(pk);
             if (seen->lat && seen->lon) {
                 const double lat = *seen->lat, lon = *seen->lon;
