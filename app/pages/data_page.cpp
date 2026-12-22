@@ -36,6 +36,7 @@ DataPage::DataPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
     const struct {
         QString source, name, what;
     } lines[] = {
+        {kSourceAprs, tr("APRS"), tr("APRS stations, positions and weather")},
         {kSourceAdsb, tr("ADS-B"), tr("Aircraft on 1090 MHz")},
         {kSourceMeshcore, tr("MeshCore"), tr("MeshCore LoRa nodes")},
         {kSourceMesh, tr("Meshtastic"), tr("Meshtastic LoRa nodes")},

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 SDRInt contributors
 //
-// The Data tab: one row each for ADS-B, MeshCore, Meshtastic and the 433 MHz
+// The Data tab: one row each for APRS, ADS-B, MeshCore, Meshtastic and the 433 MHz
 // sensors, with the dongle to use and a Play / Stop button. The receivers are
 // the same as in their own tabs; 433 is a signal at 433.92 MHz, whose rtl_433
 // decoder names the sensors.
