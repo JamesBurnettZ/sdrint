@@ -31,8 +31,11 @@ class MainWindow : public QMainWindow {
 public:
     explicit MainWindow(AppContext* ctx, QWidget* parent = nullptr);
 
-    void openPage(const QString& id);   // sweep, contacts, scanlist, settings, aprs, adsb, mesh, meshcore
+    void openPage(const QString& id);   // sweep, contacts, scanlist, data, settings, aprs, adsb, mesh, meshcore
     void openSignal(double hz, radio::Mode mode);
+    // show: its tab comes to the front; otherwise it is added behind the others
+    quint64 openSignalTab(double hz, radio::Mode mode, bool show);
+    void closeSignal(quint64 id);   // and its tab
     void openService(const QString& source);
     void restoreTabs();
 

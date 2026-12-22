@@ -9,6 +9,7 @@
 #include "core/export.h"
 #include "core/version.h"
 #include "helpers.h"
+#include "pages/data_page.h"
 #include "pages/hits_page.h"
 #include "pages/map_page.h"
 #include "pages/scanlist_page.h"
@@ -111,6 +112,15 @@ MainWindow::MainWindow(AppContext* ctx, QWidget* parent) : QMainWindow(parent), 
     auto* scan = new ScanlistPage(ctx, this);
     connect(scan, &ScanlistPage::openSignal, this, &MainWindow::openSignal);
     addFixed(QStringLiteral("scanlist"), tr("Scanlist"), scan);
+    auto* data = new DataPage(ctx, this);
+    connect(data, &DataPage::openService, this, &MainWindow::openService);
+    connect(data, &DataPage::openSignal, this, &MainWindow::openSignal);
+    connect(data, &DataPage::playIsm, this, [this](const QString& dev) {
+        if (const quint64 id = openSignalTab(DataPage::kIsmHz, radio::Mode::Nfm, false); id && !dev.isEmpty())
+            m_ctx->engine()->radio->chooseDevice(id, dev);
+    });
+    connect(data, &DataPage::stopIsm, this, [this, data] { closeSignal(data->ismSignal()); });
+    addFixed(QStringLiteral("data"), tr("Data"), data);
     connect(m_tabs, &QTabWidget::tabCloseRequested, this, &MainWindow::closeTab);
     connect(m_tabs, &QTabWidget::currentChanged, this, &MainWindow::currentChanged);
 
@@ -223,18 +233,35 @@ void MainWindow::openPage(const QString& id)
 
 void MainWindow::openSignal(double hz, radio::Mode mode)
 {
+    openSignalTab(hz, mode, true);
+}
+
+void MainWindow::closeSignal(quint64 id)
+{
+    for (int i = 0; id && i < m_tabs->count(); ++i)
+        if (auto* tab = qobject_cast<SignalTab*>(m_tabs->widget(i)); tab && tab->id() == id) {
+            closeTab(i);
+            return;
+        }
+    if (id && m_ctx->engine()->radio->has(id))
+        m_ctx->engine()->radio->close(id);
+}
+
+quint64 MainWindow::openSignalTab(double hz, radio::Mode mode, bool show)
+{
     radio::RadioManager* r = m_ctx->engine()->radio;
     const quint64 hit = r->hits()->add(hz, mode, true);
     if (const radio::Hit* h = r->hits()->find(hit))
         hz = h->freqHz;
     const quint64 id = r->open(hz, mode);
     if (!id)
-        return;
+        return 0;
     for (int i = 0; i < m_tabs->count(); ++i) {
         auto* tab = qobject_cast<SignalTab*>(m_tabs->widget(i));
         if (tab && tab->id() == id) {
-            m_tabs->setCurrentIndex(i);
-            return;
+            if (show)
+                m_tabs->setCurrentIndex(i);
+            return id;
         }
     }
     auto* tab = new SignalTab(m_ctx, id, this);
@@ -244,7 +271,10 @@ void MainWindow::openSignal(double hz, radio::Mode mode)
         openSettings();
         static_cast<SettingsPage*>(m_settings)->showCodecs();
     });
-    m_tabs->setCurrentIndex(m_tabs->addTab(tab, dot(tab->stateColor()), tab->title()));
+    const int i = m_tabs->addTab(tab, dot(tab->stateColor()), tab->title());
+    if (show)
+        m_tabs->setCurrentIndex(i);
+    return id;
 }
 
 void MainWindow::openService(const QString& source)
@@ -367,7 +397,7 @@ void MainWindow::buildMenus()
     receivers->addAction(tr("&Dongles…"), this, &MainWindow::openRadioSettings);
 
     QMenu* view = menuBar()->addMenu(tr("&View"));
-    const std::pair<QString, QString> pages[] = {{QStringLiteral("sweep"), tr("&Sweep")}, {QStringLiteral("contacts"), tr("&Contacts")}, {QStringLiteral("scanlist"), tr("Sc&anlist")}};
+    const std::pair<QString, QString> pages[] = {{QStringLiteral("sweep"), tr("&Sweep")}, {QStringLiteral("contacts"), tr("&Contacts")}, {QStringLiteral("scanlist"), tr("Sc&anlist")}, {QStringLiteral("data"), tr("&Data")}};
     int key = Qt::Key_1;
     for (const auto& [id, title] : pages) {
         QAction* a = view->addAction(title, this, [this, p = id] { openPage(p); });

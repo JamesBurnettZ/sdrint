@@ -38,6 +38,10 @@ public:
     QString source() const { return m_source; }
     QString title() const;
     QColor stateColor() const;
+    // The dongle a receiver is set to use (empty: automatic), and choosing one:
+    // the same setting as in Settings; a running receiver moves over.
+    static QString chosenDevice(AppContext* ctx, const QString& source);
+    static void chooseDevice(AppContext* ctx, const QString& source, const QString& id);
 
 signals:
     void openSignal(double hz, sdrint::radio::Mode mode);
@@ -47,8 +51,8 @@ signals:
 private:
     void refresh();
     void reload();
-    QString chosenDevice() const;
-    void chooseDevice(const QString& id);
+    QString chosenDevice() const { return chosenDevice(m_ctx, m_source); }
+    void chooseDevice(const QString& id) { chooseDevice(m_ctx, m_source, id); }
     bool tunable() const;                      // ADS-B is on one frequency only
     double channelNear(double hz, double hzPerPixel) const;
     void tune(double hz);
