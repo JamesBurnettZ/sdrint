@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The version of sdrint, from (first that applies):
 #   1. -DSDRINT_VERSION=1.2.3 (a leading "v" is dropped, so a tag name works);
-#      CI passes the tag when it builds a release
+#      CI passes the tag when it builds a release; local test builds pass
+#      packaging/next-build.sh's x.y.<build number>+g<hash>
 #   2. git describe: the latest tag v1.2.3, plus "+<commits>.g<hash>" when
 #      the build is past it
 #   3. the fallback below
