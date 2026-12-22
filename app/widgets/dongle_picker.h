@@ -6,6 +6,7 @@
 #pragma once
 
 #include "app_context.h"
+#include "device/dongle_label.h"
 
 #include <QAbstractItemView>
 #include <QComboBox>
@@ -38,10 +39,11 @@ public:
             bool ok;
         };
         QList<Item> items;
+        const QHash<QString, QString> labels = device::dongleLabels(devs);
         QString now;
         bool known = chosen.isEmpty();
         for (const device::DongleInfo& d : devs) {
-            const QString name = shortName(d);
+            const QString name = labels.value(d.id);
             if (d.id == inUse)
                 now = name;
             known = known || d.id == chosen;
@@ -78,7 +80,6 @@ signals:
     void picked(const QString& deviceId);
 
 private:
-    static QString shortName(const device::DongleInfo& d) { return d.serial.isEmpty() ? d.displayName() : QStringLiteral("SN %1").arg(d.serial); }
     AppContext* m_ctx;
     QString m_key;
 };

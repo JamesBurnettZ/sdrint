@@ -5,6 +5,7 @@
 #pragma once
 
 #include "app_context.h"
+#include "device/dongle_label.h"
 
 #include <QCheckBox>
 #include <QHBoxLayout>
@@ -45,9 +46,10 @@ private:
 
     QString nameOf(const QString& id) const
     {
-        for (const device::DongleInfo& d : m_ctx->engine()->controller->devices())
-            if (d.id == id)
-                return d.serial.isEmpty() ? d.displayName() : QStringLiteral("SN %1").arg(d.serial);
+        const QList<device::DongleInfo> devs = m_ctx->engine()->controller->devices();
+        const QHash<QString, QString> labels = device::dongleLabels(devs);
+        if (labels.contains(id))
+            return labels.value(id);
         return tr("%1 (not connected)").arg(id.section(QLatin1Char(':'), -1));
     }
 
@@ -61,14 +63,16 @@ private:
         const QString scan = e->radio->chosenScanDevice();
         m_auto = add(automatic(), QString(), chosen.isEmpty(), true);
         QStringList ids;
-        for (const device::DongleInfo& d : e->controller->devices()) {
+        const QList<device::DongleInfo> devs = e->controller->devices();
+        const QHash<QString, QString> labels = device::dongleLabels(devs);
+        for (const device::DongleInfo& d : devs) {
             ids << d.id;
             if (d.id == scan)
                 continue;   // it sweeps
             QString use = e->radio->deviceUse(d.id);
             if (use.isEmpty())
                 use = e->arbiter->ownerOfDevice(d.id);
-            m_boxes << add(QStringLiteral("%1 – %2").arg(d.displayName(), !d.openable ? tr("problem") : use.isEmpty() ? tr("free") : use), d.id,
+            m_boxes << add(QStringLiteral("%1 – %2").arg(labels.value(d.id), !d.openable ? tr("problem") : use.isEmpty() ? tr("free") : use), d.id,
                            chosen.contains(d.id), d.openable || chosen.contains(d.id));
         }
         for (const QString& id : chosen)

@@ -3,6 +3,7 @@
 #include "radio_dialog.h"
 
 #include "app_context.h"
+#include "device/dongle_label.h"
 #include "helpers.h"
 #include "theme.h"
 
@@ -32,6 +33,7 @@ RadioDialog::RadioDialog(AppContext* ctx, QWidget* parent) : QDialog(parent)
     radio::RadioManager* r = e->radio;
     const auto cfg = r->config();
     const QList<device::DongleInfo> devs = e->controller->devices();
+    const QHash<QString, QString> labels = device::dongleLabels(devs);
 
     auto* form = new QFormLayout;
     QHash<QString, QSpinBox*> ppm;
@@ -41,7 +43,8 @@ RadioDialog::RadioDialog(AppContext* ctx, QWidget* parent) : QDialog(parent)
         const QString use = r->deviceUse(d.id), owner = e->arbiter->ownerOfDevice(d.id);
         auto* box = new QVBoxLayout;
         auto* l = new QLabel(QStringLiteral("<b>%1</b><br><span style='color:%2'>%3</span>")
-                                 .arg(d.displayName().toHtmlEscaped(), theme().muted.name(),
+                                 .arg((d.serial.isEmpty() ? labels.value(d.id) : tr("%1 · SN %2").arg(labels.value(d.id), d.serial)).toHtmlEscaped(),
+                                      theme().muted.name(),
                                       (!d.problem.isEmpty()   ? d.problem
                                        : !use.isEmpty()       ? tr("in use: %1").arg(use)
                                        : !owner.isEmpty()     ? tr("in use: %1").arg(owner)
@@ -59,8 +62,10 @@ RadioDialog::RadioDialog(AppContext* ctx, QWidget* parent) : QDialog(parent)
     }
     auto* prefer = new QComboBox;
     prefer->addItem(tr("Any free one"), QString());
-    for (const device::DongleInfo& d : devs)
-        prefer->addItem(d.displayName(), d.id);
+    for (const device::DongleInfo& d : devs) {
+        prefer->addItem(labels.value(d.id), d.id);
+        prefer->setItemData(prefer->count() - 1, d.displayName(), Qt::ToolTipRole);
+    }
     prefer->setCurrentIndex(std::max(0, prefer->findData(cfg.deviceId)));
     form->addRow(tr("Use first"), prefer);
 

@@ -3,6 +3,7 @@
 #include "main_window.h"
 
 #include "app_context.h"
+#include "device/dongle_label.h"
 #include "audio/audio_output.h"
 #include "core/app_paths.h"
 #include "core/export.h"
@@ -430,12 +431,14 @@ void MainWindow::updateStatus()
     Engine* e = m_ctx->engine();
     const ThemeColors& c = theme();
     QStringList parts;
-    for (const device::DongleInfo& d : e->controller->devices()) {
+    const QList<device::DongleInfo> devs = e->controller->devices();
+    const QHash<QString, QString> labels = device::dongleLabels(devs);
+    for (const device::DongleInfo& d : devs) {
         const QString owner = e->arbiter->ownerOfDevice(d.id), use = e->radio->deviceUse(d.id);
         QString what = !d.openable ? tr("problem") : !use.isEmpty() ? use : owner.isEmpty() ? tr("free") : owner;
         const QColor col = !d.openable ? c.bad : what == tr("free") ? c.muted : c.ok;
         parts << QStringLiteral("<span style='color:%1'>●</span> <b>%2</b> %3")
-                     .arg(col.name(), (d.serial.isEmpty() ? d.displayName() : d.serial).toHtmlEscaped(), what.toHtmlEscaped());
+                     .arg(col.name(), labels.value(d.id).toHtmlEscaped(), what.toHtmlEscaped());
     }
     const QString text = parts.isEmpty() ? (e->deviceMonitor->hasScanned() ? tr("No dongle") : tr("Looking for dongles…"))
                                          : parts.join(QStringLiteral(" &nbsp; &nbsp; "));

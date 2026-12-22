@@ -26,6 +26,7 @@ struct DongleInfo {
     uint16_t pid = 0;
     QString usbPath;         // bus-port path, e.g. "3-2.1"
     QString usbSpeed;        // "USB 2.0 High-Speed", ...
+    QString host;            // the computer it is plugged into, for a network dongle
     QString tuner;           // tuner chip found when the dongle was probed
     bool supported = true;   // false: a kind of SDR sdrint cannot use
     bool openable = true;    // false: found, but cannot be used (see problem)

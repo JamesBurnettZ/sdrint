@@ -138,6 +138,7 @@ struct RemoteBackend::Remote {
             d.manufacturer = text("manufacturer");
             d.product = QStringLiteral("%1 on %2").arg(text("product").isEmpty() ? d.name : text("product"), computer);
             d.serial = text("serial");
+            d.host = computer;
             d.tuner = text("tuner");
             d.usbSpeed = QStringLiteral("network, %1").arg(sdr.address);
             d.openable = o.value(QStringLiteral("openable")).toBool();

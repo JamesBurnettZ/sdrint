@@ -92,7 +92,7 @@ QList<DongleInfo> SimBackend::enumerate()
         d.index = i;
         d.name = QStringLiteral("Simulated RTL2832U");
         d.manufacturer = QStringLiteral("SDRInt");
-        d.product = QStringLiteral("Simulated RTL-SDR #%1").arg(i + 1);
+        d.product = QStringLiteral("Simulated RTL-SDR");
         d.serial = QStringLiteral("SIM%1").arg(i + 1, 5, 10, QLatin1Char('0'));
         d.vid = 0x0bda;
         d.pid = 0x2838;

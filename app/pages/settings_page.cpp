@@ -3,6 +3,7 @@
 #include "pages/settings_page.h"
 
 #include "app_context.h"
+#include "device/dongle_label.h"
 #include "core/app_paths.h"
 #include "helpers.h"
 #include "lora/meshtastic.h"
@@ -110,8 +111,10 @@ public:
         clear();
         addItem(QObject::tr("Automatic"), QString());
         bool found = keep.isEmpty();
+        const QHash<QString, QString> labels = device::dongleLabels(devices);
         for (const auto& d : devices) {
-            addItem(d.displayName(), d.id);
+            addItem(labels.value(d.id), d.id);
+            setItemData(count() - 1, d.displayName(), Qt::ToolTipRole);
             if (d.id == keep)
                 found = true;
         }
