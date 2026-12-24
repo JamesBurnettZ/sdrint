@@ -26,12 +26,18 @@ inline const QString kSourceUat = QStringLiteral("uat");    // 978 MHz UAT
 inline const QString kSourceVdl2 = QStringLiteral("vdl2");  // VDL Mode 2 (ACARS) on 136 MHz
 
 inline const QString kSourceRadio = QStringLiteral("radio"); // calls, messages and positions heard on signal tabs
+inline const QString kSourceVoice = QStringLiteral("voice"); // analog voice: somebody talked on a frequency listened to
 
 // The source a receiver's events are stored under: adsb for UAT and VDL2,
 // else the receiver's own.
 QString eventSourceOf(const QString& receiver);
 // The receiver an event came from (payload.receiver if it says, else its source).
 QString receiverOf(const struct Event& e);
+// Is it worth a contact? A position, weather, a sensor reading, a message,
+// somebody who talked, a station that says who it is: yes. Packets that only
+// say a packet was sent (encrypted, routing, telemetry without values): no;
+// they are kept as packets all the same.
+bool isContact(const struct Event& e);
 
 // Every receiver, in display order.
 const QStringList& allSourceIds();
@@ -82,7 +88,7 @@ struct EntityState {
 
 // Filter used by the Live Feed (both the SQL query and live incoming rows).
 struct EventFilter {
-    enum Sources { Aprs = 1, Adsb = 2, Both = 3, Mesh = 4, Meshcore = 8, Radio = 16, Ism = 32, All = 63 };
+    enum Sources { Aprs = 1, Adsb = 2, Both = 3, Mesh = 4, Meshcore = 8, Radio = 16, Ism = 32, Voice = 64, All = 127 };
     int sources = All;
     QString text;             // case-insensitive match on source_id or summary
     qint64 windowMs = 0;      // 0 = all time, else only events newer than now - windowMs

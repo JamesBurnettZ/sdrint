@@ -52,11 +52,34 @@ void SimGenerator::generate(const device::TuneConfig& cfg, uint8_t* out, size_t 
         genAdsb(cfg, pairs, tMs);
     else
         genAprs(cfg, pairs, tMs);
+    addTalker(cfg, pairs, tMs);
     // the dongle's DC spike
     const cf dc(0.012f, 0.008f);
     for (size_t i = 0; i < pairs; ++i)
         m_buf[i] += dc;
     toU8(m_buf.data(), pairs, out);
+}
+
+void SimGenerator::addTalker(const device::TuneConfig& cfg, size_t pairs, qint64 tMs)
+{
+    const double fs = cfg.sampleRate;
+    const double rel = kTalkerHz - double(cfg.centerHz);
+    if (fs <= 0 || std::fabs(rel) > 0.45 * fs)
+        return;
+    double audio = 0;
+    for (size_t i = 0; i < pairs; ++i) {
+        const double tm = double(tMs) + double(i) * 1000.0 / fs;
+        if (std::fmod(tm, double(kTalkEveryMs)) >= double(kTalkMs))
+            continue;
+        if (i % 32 == 0) {   // a voice: two tones, rising and falling three times a second
+            const double s = tm / 1000.0;
+            audio = (0.6 * std::sin(2 * M_PI * 400 * s) + 0.4 * std::sin(2 * M_PI * 900 * s)) * (0.6 + 0.4 * std::sin(2 * M_PI * 3 * s));
+        }
+        m_talkPhase += 2 * M_PI * (rel + 2500 * audio) / fs;
+        if (m_talkPhase > 2 * M_PI)
+            m_talkPhase -= 2 * M_PI * std::floor(m_talkPhase / (2 * M_PI));
+        m_buf[i] += cf(0.25f * float(std::cos(m_talkPhase)), 0.25f * float(std::sin(m_talkPhase)));
+    }
 }
 
 void SimGenerator::genAprs(const device::TuneConfig& cfg, size_t pairs, qint64 tMs)

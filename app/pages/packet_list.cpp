@@ -159,13 +159,20 @@ void PacketList::setFilter(const Filter& f)
     reload();
 }
 
+void PacketList::setTitle(const QString& t)
+{
+    m_allTitle = t;
+    if (m_station.isEmpty())
+        m_title->setText(t);
+}
+
 void PacketList::setStation(const QString& source, const QString& id, const QString& name)
 {
     if (id == m_station && source == m_stationSource)
         return;
     m_station = id;
     m_stationSource = source;
-    m_title->setText(id.isEmpty() ? tr("All packets") : tr("Packets of %1").arg(name.isEmpty() || name == id ? id : QStringLiteral("%1 (%2)").arg(name, id)));
+    m_title->setText(id.isEmpty() ? (m_allTitle.isEmpty() ? tr("All packets") : m_allTitle) : tr("Packets of %1").arg(name.isEmpty() || name == id ? id : QStringLiteral("%1 (%2)").arg(name, id)));
     m_all->setVisible(!id.isEmpty());
     reload();
 }

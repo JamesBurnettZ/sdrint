@@ -239,6 +239,8 @@ bool Database::insertEvents(QList<Event>& events, QString* error)
             return false;
         }
         e.id = ins.lastInsertId().toLongLong();
+        if (!isContact(e))
+            continue;   // a packet, not a contact
 
         up.addBindValue(e.source);
         up.addBindValue(e.sourceId);

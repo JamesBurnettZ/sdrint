@@ -118,6 +118,9 @@ public:
     Modulation modulation(quint64 id) const;
     QString chosenDevice(quint64 id) const;      // empty: automatic
     void chooseDevice(quint64 id, const QString& deviceId);
+    // Where it is listened to, for the analog voice it records ("Tuner");
+    // empty: a tab of its own.
+    void setOrigin(quint64 id, const QString& where) { m_origin[id] = where; }
     void setFollow(quint64 id, bool on);
     FollowInfo follow(quint64 id) const;
     // What its decoders said, and what sdrint did with the calls, oldest first:
@@ -190,6 +193,18 @@ signals:
     void scanlistChanged();
 
 private:
+    // Analog voice: how long the squelch was open, transmission by transmission.
+    struct Talk {
+        qint64 since = 0, lastOpen = 0;
+        double hz = 0, openMs = 0;
+        float peakDb = -99;
+    };
+    void talkBlock(quint64 vfo, const decode::TapBlock& b, const decode::Decoder* dec, Mode mode, const QString& via);
+    void endTalk(quint64 vfo, double hz, const decode::Decoder* dec, Mode mode, const QString& via);
+    QString channelName(double hz) const;
+    QHash<quint64, Talk> m_talk;          // by VFO
+    QHash<quint64, QString> m_origin;
+
     struct Sig {
         quint64 id = 0;
         double freqHz = 0;

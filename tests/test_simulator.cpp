@@ -7,6 +7,10 @@
 #include "collectors/radio_collectors.h"
 #include "sim/sim_generator.h"
 #include "sim/sim_world.h"
+#include "collectors/monitor_controller.h"
+#include "device/device_arbiter.h"
+#include "device/sim_backend.h"
+#include "radio/radio_manager.h"
 
 #include <QSet>
 #include <QtTest>
@@ -75,6 +79,40 @@ private slots:
             w.modesTransmissions(i * 10.0, i * 10.0 + 10.0);
         for (const SimAircraft& a : w.aircraft())
             QVERIFY(geo::distanceKm(38.9, -77.0, a.lat, a.lon) <= 201);
+    }
+
+    // Somebody talks on GMRS 1 (simulated): one entry for each transmission,
+    // with its frequency and length; the quiet channel next to it has none.
+    void analogVoiceIsRecorded()
+    {
+        auto world = std::make_shared<SimWorld>(38.9, -77.0, 144.39e6);
+        device::SimBackend be(1, [world](int i) { return std::unique_ptr<device::SampleGenerator>(new SimGenerator(world, i)); });
+        device::DeviceArbiter arb(&be);
+        MonitorController ctl(&arb);
+        ctl.setRetryEnabled(false);
+        ctl.setDevices(be.enumerate());
+        radio::RadioManager radio(&arb, &ctl, nullptr);
+        QList<Event> voice;
+        connect(&radio, &radio::RadioManager::event, this, [&](const Event& e) {
+            if (e.source == kSourceVoice)
+                voice << e;
+        });
+        const quint64 id = radio.open(SimGenerator::kTalkerHz, radio::Mode::Nfm);
+        radio.open(462.6125e6, radio::Mode::Nfm);   // nobody there
+        radio.setOrigin(id, QStringLiteral("Tuner"));
+        QTRY_VERIFY_WITH_TIMEOUT(voice.size() >= 1, 17000);
+        const Event& e = voice.first();
+        QCOMPARE(e.sourceId, QStringLiteral("462.5625 MHz"));
+        QCOMPARE(e.freqMhz, 462.5625);
+        const double s = e.payload.value(QStringLiteral("duration_s")).toDouble();
+        QVERIFY2(s >= 2.0 && s <= 4.0, qPrintable(QString::number(s)));
+        QCOMPARE(e.payload.value(QStringLiteral("via")).toString(), QStringLiteral("Tuner"));
+        QVERIFY(isContact(e));
+        for (const Event& x : std::as_const(voice))
+            QCOMPARE(x.sourceId, QStringLiteral("462.5625 MHz"));
+        radio.shutdown();
+        arb.stopAll();
+        arb.waitIdle(3000);
     }
 
     void aprsSamplesDecode()

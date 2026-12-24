@@ -254,6 +254,8 @@ void RadioManager::close(quint64 id)
     Sig* s = sig(id);
     if (!s)
         return;
+    m_talk.remove(id);
+    m_origin.remove(id);
     if (Sig* c = sig(s->child)) {
         c->dec->stop();
         c->dec->deleteLater();
@@ -541,6 +543,8 @@ std::shared_ptr<RadioManager::Rx> RadioManager::makeRx(const QString& device)
         if (Sig* s = sig(id)) {
             s->cls.feed(*b, s->dec->baud());
             s->dec->feed(b);
+            if (!s->parent && s->squelch)   // without a squelch it is always "open"
+                talkBlock(id, *b, s->dec, s->mode, id == m_scanSig ? QStringLiteral("Scanlist") : m_origin.value(id, QStringLiteral("its tab")));
             return;
         }
         for (const Rx* rx : sweepers())
@@ -551,6 +555,8 @@ std::shared_ptr<RadioManager::Rx> RadioManager::makeRx(const QString& device)
             i->cls.feed(*b, i->dec ? i->dec->baud() : 0);
             if (i->dec)
                 i->dec->feed(b);
+            const Hit* h = m_hits->find(i->hit);
+            talkBlock(id, *b, i->dec, h ? h->mode : Mode::Nfm, QStringLiteral("Sweep"));
         }
     });
     connect(rx->sink.get(), &WideReceiver::swept, this, [this, device](const SweepChunk& c) { onChunk(device, c); });
@@ -1220,8 +1226,18 @@ bool RadioManager::beginIdentify(Rx& rx)
         i->hit = id;
         while (w.decoders.size() <= w.ident.size()) {
             auto* d = new decode::Decoder(this);
-            connect(d, &decode::Decoder::position, this, &RadioManager::event);
-            connect(d, &decode::Decoder::heard, this, &RadioManager::event);
+            // what the sweep hears is a contact only with something to it:
+            // a position, weather, a message, a sensor, somebody talking
+            auto useful = [this](Event e) {
+                const QString k = e.payload.value(QStringLiteral("kind")).toString();
+                if (!e.hasPosition() && k != QLatin1String("weather") && k != QLatin1String("voice") && k != QLatin1String("text")
+                    && k != QLatin1String("sensor") && k != QLatin1String("gps"))
+                    return;
+                e.payload[QStringLiteral("via")] = QStringLiteral("Sweep");
+                emit event(e);
+            };
+            connect(d, &decode::Decoder::position, this, useful);
+            connect(d, &decode::Decoder::heard, this, useful);
             d->start();
             w.decoders.append(d);
         }
@@ -1864,6 +1880,11 @@ void RadioManager::tick()
             }
             continue;
         }
+        if (const Rx* rx = rxOf(s->id); rx && m_talk.contains(s->id)) {   // the loudest moment of a transmission
+            const VfoState v = rx->sink->states().value(s->id);
+            if (v.open)
+                m_talk[s->id].peakDb = std::max(m_talk[s->id].peakDb, v.snrDb);
+        }
         // what is heard on an open signal goes to its line in the hit list
         if (now - s->lastTouched < 1000 || !rxOf(s->id))
             continue;
@@ -1882,6 +1903,100 @@ void RadioManager::tick()
             replanSoon();
             break;
         }
+}
+
+// ------------------------------------------------------------ analog voice
+
+namespace {
+constexpr double kMinTalkMs = 1000;    // shorter: a crackle, a key-up
+constexpr qint64 kTalkGapMs = 1500;    // the squelch closing for less is the same transmission
+constexpr qint64 kLongestTalkMs = 120000;   // an open carrier: written down every two minutes
+} // namespace
+
+void RadioManager::talkBlock(quint64 vfo, const decode::TapBlock& b, const decode::Decoder* dec, Mode mode, const QString& via)
+{
+    if (b.wfm)
+        return;   // broadcast FM: always on
+    const double ms = !b.narrow.empty() ? b.narrow.size() * 1000.0 / decode::TapBlock::kNarrowRate
+                                        : b.wide.size() * 1000.0 / decode::TapBlock::kWideRate;
+    const qint64 now = nowMs();
+    if (auto it = m_talk.find(vfo); it != m_talk.end() && it->since && std::fabs(it->hz - b.freqHz) > 1) {
+        endTalk(vfo, it->hz, dec, mode, via);   // the scan went on to another channel
+        m_talk.erase(it);
+    }
+    Talk& t = m_talk[vfo];
+    if (b.open) {
+        if (!t.since) {
+            t = Talk{};
+            t.since = now;
+            t.hz = b.freqHz;
+        }
+        t.openMs += ms;
+        t.lastOpen = now;
+    }
+    if (!t.since) {
+        m_talk.remove(vfo);
+        return;
+    }
+    if ((!b.open && now - t.lastOpen > kTalkGapMs) || now - t.since > kLongestTalkMs) {
+        endTalk(vfo, b.freqHz, dec, mode, via);
+        m_talk.remove(vfo);
+    }
+}
+
+QString RadioManager::channelName(double hz) const
+{
+    for (const ScanEntry& e : m_scanlist)
+        if (!e.name.isEmpty() && !e.isRange() && std::fabs(e.loHz - hz) < 1)
+            return e.name;
+    if (const Hit* h = m_hits->at(hz, 1000); h && !h->note.isEmpty())
+        return h->note;
+    for (const ScanEntry& e : m_scanlist)
+        if (!e.name.isEmpty() && e.covers(hz))
+            return e.name;
+    return {};
+}
+
+void RadioManager::endTalk(quint64 vfo, double hz, const decode::Decoder* dec, Mode mode, const QString& via)
+{
+    const Talk t = m_talk.value(vfo);
+    if (t.openMs < kMinTalkMs || hz <= 0)
+        return;
+    // analog voice only: digital voice and data say who and what themselves
+    QString tone;
+    if (dec && std::fabs(dec->frequency() - hz) < 1) {
+        const QString k = dec->kind();
+        if (k == QLatin1String("voice") || k == QLatin1String("data") || dec->baud() > 0 || dec->voiceLocked())
+            return;
+        if (k == QLatin1String("tone"))
+            tone = dec->protocol();   // CTCSS / DCS
+    }
+    Event e;
+    e.tsMs = t.since;
+    e.source = kSourceVoice;
+    e.sourceId = QStringLiteral("%1 MHz").arg(hz / 1e6, 0, 'f', 4);
+    e.name = channelName(hz);
+    e.freqMhz = hz / 1e6;
+    QStringList s{QStringLiteral("Talked %1 s").arg(t.openMs / 1000, 0, 'f', 1)};
+    if (t.peakDb > -90)
+        s << QStringLiteral("%1 dB").arg(t.peakDb, 0, 'f', 0);
+    s << modeLabel(mode);
+    if (!tone.isEmpty())
+        s << tone;
+    s << via;
+    e.summary = s.join(QStringLiteral(" · "));
+    QJsonObject p{{QStringLiteral("kind"), QStringLiteral("voice")},
+                  {QStringLiteral("duration_s"), std::round(t.openMs / 100) / 10},
+                  {QStringLiteral("mode"), modeLabel(mode)},
+                  {QStringLiteral("via"), via}};
+    if (t.peakDb > -90)
+        p.insert(QStringLiteral("level_db"), std::round(t.peakDb));
+    if (!tone.isEmpty())
+        p.insert(QStringLiteral("tone"), tone);
+    if (!e.name.isEmpty())
+        p.insert(QStringLiteral("channel"), e.name);
+    e.payload = p;
+    emit event(e);
 }
 
 } // namespace sdrint::radio

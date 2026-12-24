@@ -11,6 +11,7 @@
 #include "helpers.h"
 #include "models/entity_model.h"
 #include "models/source_chips.h"
+#include "pages/packet_list.h"
 #include "services/aircraft_update.h"
 #include "theme.h"
 
@@ -29,6 +30,7 @@
 #include <QPushButton>
 #include <QShowEvent>
 #include <QSplitter>
+#include <QTabWidget>
 #include <QTableView>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -110,6 +112,15 @@ StationsPage::StationsPage(AppContext* ctx, QWidget* parent) : QWidget(parent), 
     });
     connect(ctx->aircraftDb(), &services::AircraftDbStore::updateFinished, this, &StationsPage::updateDbInfo);
 
+    // two lists: every contact, and each time somebody talked on an analog channel
+    auto* tabs = new QTabWidget(this);
+    tabs->setDocumentMode(true);
+    auto* all = new QWidget(tabs);
+    auto* av = new QVBoxLayout(all);
+    av->setContentsMargins(0, 8, 0, 0);
+    av->setSpacing(10);
+    tabs->addTab(all, tr("Contacts"));
+
     // tool bar
     auto* bar = new QHBoxLayout;
     bar->setSpacing(10);
@@ -118,7 +129,7 @@ StationsPage::StationsPage(AppContext* ctx, QWidget* parent) : QWidget(parent), 
     bar->addStretch();
     bar->addWidget(mutedLabel(tr("Heard in"), this));
     bar->addWidget(new WindowCombo(ctx, this));   // the same as the map's
-    v->addLayout(bar);
+    av->addLayout(bar);
     bar = new QHBoxLayout;
     bar->setSpacing(10);
     m_text = new QLineEdit(this);
@@ -128,7 +139,7 @@ StationsPage::StationsPage(AppContext* ctx, QWidget* parent) : QWidget(parent), 
     bar->addWidget(m_text, 1);
     m_position = new QCheckBox(tr("With position"), this);
     bar->addWidget(m_position);
-    v->addLayout(bar);
+    av->addLayout(bar);
 
     auto* tv = new QVBoxLayout;
     tv->setContentsMargins(0, 0, 0, 0);
@@ -157,7 +168,7 @@ StationsPage::StationsPage(AppContext* ctx, QWidget* parent) : QWidget(parent), 
     hh->setSectionResizeMode(QHeaderView::Interactive);
     hh->setSectionResizeMode(EntityTableModel::Summary, QHeaderView::Stretch);
     const int cw = m_table->fontMetrics().horizontalAdvance(QLatin1Char('0'));
-    m_table->setColumnWidth(EntityTableModel::Source, cw * 12);
+    m_table->setColumnWidth(EntityTableModel::Source, cw * 15);   // "462.5625 MHz"
     m_table->setColumnWidth(EntityTableModel::Station, cw * 22);
     m_table->setColumnWidth(EntityTableModel::Packets, cw * 9);
     m_table->setColumnWidth(EntityTableModel::Altitude, cw * 8);
@@ -169,7 +180,35 @@ StationsPage::StationsPage(AppContext* ctx, QWidget* parent) : QWidget(parent), 
     tv->addWidget(m_table, 1);
     m_count = mutedLabel(QString(), this);
     tv->addWidget(m_count);
-    v->addLayout(tv, 1);
+    av->addLayout(tv, 1);
+
+    auto* voice = new QWidget(tabs);
+    auto* vv = new QVBoxLayout(voice);
+    vv->setContentsMargins(0, 8, 0, 0);
+    vv->setSpacing(6);
+    auto* vbar = new QHBoxLayout;
+    vbar->addWidget(mutedLabel(tr("Each time somebody talked on an analog channel that was listened to: on the Tuner, "
+                                  "a frequency's tab, the scanlist or the sweep."),
+                               voice),
+                    1);
+    vbar->addWidget(mutedLabel(tr("Heard in"), voice));
+    vbar->addWidget(new WindowCombo(ctx, voice));
+    vv->addLayout(vbar);
+    m_voice = new PacketList(ctx, voice);
+    m_voice->setTitle(tr("Analog voice"));
+    vv->addWidget(m_voice, 1);
+    tabs->addTab(voice, tr("Analog Voice"));
+    v->addWidget(tabs, 1);
+    auto voiceFilter = [this] {
+        PacketList::Filter f;
+        f.sources = EventFilter::Voice;
+        f.windowMin = m_ctx->settings().mapWindowMin;
+        m_voice->setFilter(f);
+    };
+    voiceFilter();
+    connect(MapModel::of(ctx), &MapModel::windowChanged, this, voiceFilter);
+    connect(m_voice, &PacketList::eventActivated, this, &StationsPage::eventActivated);
+    connect(m_voice, &PacketList::showOnMap, this, &StationsPage::showOnMap);
 
     connect(m_table, &QTableView::activated, this,
             [this](const QModelIndex& i) { activateRow(m_proxy->mapToSource(i).row()); });

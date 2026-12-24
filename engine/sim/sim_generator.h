@@ -13,7 +13,7 @@ namespace sdrint::sim {
 
 // Turns the simulated world into RTL-SDR style IQ samples for whatever the
 // simulated dongle is tuned to: around 1090 MHz Mode S squitters, anywhere
-// else the APRS channel with packets, plus a noise floor, steady carriers, a
+// else the APRS channel with packets, somebody talking on GMRS 1 now and then, plus a noise floor, steady carriers, a
 // drifting signal and the dongle's DC spike, so the waterfall looks real.
 class SimGenerator : public device::SampleGenerator {
 public:
@@ -29,6 +29,15 @@ private:
     void genMeshcore(const device::TuneConfig& cfg, size_t pairs, qint64 tMs);
     void genMesh(const device::TuneConfig& cfg, size_t pairs, qint64 tMs);
     void addCarrier(double freqHz, float amp, double& phase, double fs, size_t n);
+    void addTalker(const device::TuneConfig& cfg, size_t pairs, qint64 tMs);
+
+public:
+    // Somebody talks on GMRS channel 1 (analog FM) for 3 s every 10 s.
+    static constexpr double kTalkerHz = 462.5625e6;
+    static constexpr qint64 kTalkEveryMs = 10000, kTalkMs = 3000;
+
+private:
+    double m_talkPhase = 0;
 
     std::shared_ptr<SimWorld> m_world;
     int m_index;

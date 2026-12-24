@@ -37,6 +37,7 @@ public:
     // Only what this one sent; an empty id: everybody's.
     void setStation(const QString& source, const QString& id, const QString& name = QString());
     QString station() const { return m_station; }
+    void setTitle(const QString& t);   // instead of "All packets"
 
 signals:
     void eventActivated(const sdrint::Event& e);
@@ -65,6 +66,7 @@ private:
     int m_request = 0;
     bool m_loading = false;
     bool m_truncated = false;
+    QString m_allTitle;
 };
 
 } // namespace sdrint::ui

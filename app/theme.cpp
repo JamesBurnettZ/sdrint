@@ -51,6 +51,8 @@ QColor ThemeColors::source(const QString& id) const
         return QColor(0xf0, 0xa0, 0x30);
     if (id == kSourceUat || id == kSourceVdl2)
         return adsb;
+    if (id == kSourceVoice)
+        return QColor(0x9a, 0x7a, 0xe0);
     return accent;
 }
 

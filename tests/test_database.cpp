@@ -120,6 +120,7 @@ private slots:
             makeEvent(kSourceAprs, QStringLiteral("K1ABC"), now - 5000, true),
             makeEvent(kSourceAprs, QStringLiteral("K1ABC"), now - 1000, false, QStringLiteral("msg")),
         };
+        evs[1].payload.insert(QStringLiteral("type"), QStringLiteral("message"));
         QVERIFY(db.insertEvents(evs));
         auto s = db.entity(kSourceAprs, QStringLiteral("K1ABC"));
         QVERIFY(s.has_value());
@@ -131,6 +132,40 @@ private slots:
         QCOMPARE(s->lastSummary, QStringLiteral("msg"));
         QCOMPARE(db.queryEntities(0, now).size(), 1);
         QCOMPARE(db.queryEntities(500, now).size(), 0);
+    }
+
+    // Packets are all kept; only what has something to it makes a contact.
+    void contactsOnlyWhenUseful()
+    {
+        QTemporaryDir dir;
+        Database db(QStringLiteral("t9"));
+        QVERIFY(db.open(dir.filePath(QStringLiteral("k.sqlite"))));
+        const qint64 now = nowUtcMs();
+        auto ev = [now](const QString& src, const QString& id, const QJsonObject& p, bool pos = false) {
+            Event e = makeEvent(src, id, now, pos);
+            e.name.clear();
+            e.payload = p;
+            return e;
+        };
+        QList<Event> evs{
+            ev(kSourceMesh, QStringLiteral("!0000abcd"), {{QStringLiteral("encrypted_bytes"), 40}}),           // only encrypted
+            ev(kSourceAprs, QStringLiteral("N0TLM"), {{QStringLiteral("type"), QStringLiteral("telemetry")}}),  // values without meaning
+            ev(kSourceRadio, QStringLiteral("NXDN 460.1000"), {}),                                             // technical
+            ev(kSourceAprs, QStringLiteral("N0WX"), {{QStringLiteral("type"), QStringLiteral("weather")}}),
+            ev(kSourceMesh, QStringLiteral("!00001234"), {{QStringLiteral("decrypted"), true}, {QStringLiteral("text"), QStringLiteral("hi")}}),
+            ev(kSourceVoice, QStringLiteral("462.5625 MHz"), {{QStringLiteral("kind"), QStringLiteral("voice")}}),
+            ev(kSourceRadio, QStringLiteral("POCSAG 1234"), {{QStringLiteral("kind"), QStringLiteral("text")}}),
+            ev(kSourceMesh, QStringLiteral("!0000beef"), {}, true),   // a position always counts
+        };
+        QVERIFY(db.insertEvents(evs));
+        QStringList ids;
+        for (const EntityState& e : db.queryEntities(0, now))
+            ids << e.sourceId;
+        ids.sort();
+        QCOMPARE(ids, (QStringList{QStringLiteral("!00001234"), QStringLiteral("!0000beef"), QStringLiteral("462.5625 MHz"),
+                                   QStringLiteral("N0WX"), QStringLiteral("POCSAG 1234")}));
+        EventFilter all;
+        QCOMPARE(db.queryEvents(all, now).size(), evs.size());   // the packets are all there
     }
 
     void workerThread()

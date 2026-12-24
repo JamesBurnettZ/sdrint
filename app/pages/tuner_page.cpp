@@ -115,6 +115,7 @@ void TunerPage::tune()
         return;
     }
     delete m_view;
+    m_radio->setOrigin(id, QStringLiteral("Tuner"));
     m_view = new SignalTab(m_ctx, id, this);
     connect(m_view, &SignalTab::openSignal, this, &TunerPage::openSignal);
     connect(m_view, &SignalTab::openCodecs, this, &TunerPage::openCodecs);

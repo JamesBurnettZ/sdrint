@@ -33,6 +33,8 @@ QString sourceName(const QString& s)
         return QStringLiteral("433 MHz");
     if (s == kSourceUat)
         return QStringLiteral("UAT");
+    if (s == kSourceVoice)
+        return QStringLiteral("Analog voice");
     if (s == kSourceVdl2)
         return QStringLiteral("VDL2");
     return s;
