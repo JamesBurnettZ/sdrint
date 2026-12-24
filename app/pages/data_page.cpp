@@ -303,7 +303,7 @@ void DataPage::refresh()
             if (ch.size() > 1) {
                 const auto [lo, hi] = std::minmax_element(ch.begin(), ch.end());
                 r.targetHz = (*lo + *hi) / 2;
-                freq = tr("%1 channels").arg(ch.size());
+                freq = QStringLiteral("%1–%2 MHz").arg(*lo / 1e6, 0, 'f', 3).arg(*hi / 1e6, 0, 'f', 3);
             }
         }
         const QString name = QStringLiteral("<b>%1</b><br><span style='color:%2'>%3</span>")
