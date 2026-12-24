@@ -46,7 +46,7 @@ struct AppSettings {
 
     // general
     bool resumeLastMode = false;
-    int alternateSec = 20;          // "Take turns": whatever shares a dongle (receivers, signals, the sweep), this long each; 0: the one on it keeps it
+    int alternateSec = 6;           // "Take turns": receivers sharing a dongle, and open signals that do not fit, this long each; 0: the one on it keeps it
     // Remove a station / aircraft from the Live Feed and Entities tables after
     // this many seconds without an update (0 = never). Stored events are kept.
     bool staleEnabled = false;      // master switch for the two timers below

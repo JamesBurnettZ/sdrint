@@ -195,6 +195,8 @@ void AppSettings::load(QSettings& s)
     homeLon = optDouble(s.value(QStringLiteral("home/lon")));
     resumeLastMode = s.value(QStringLiteral("general/resumeLastMode"), false).toBool();
     alternateSec = std::clamp(s.value(QStringLiteral("general/alternateSeconds"), d.alternateSec).toInt(), 0, 600);
+    if (!s.value(QStringLiteral("general/turnsDefault6"), false).toBool() && alternateSec == 20)
+        alternateSec = d.alternateSec;   // the old default: the new one
     if (alternateSec > 0)
         alternateSec = std::max(alternateSec, 5);
     staleEnabled = s.value(QStringLiteral("general/staleEnabled"), false).toBool();
@@ -282,6 +284,7 @@ void AppSettings::save(QSettings& s) const
     s.setValue(QStringLiteral("home/lon"), homeLon ? QVariant(*homeLon) : QVariant(QString()));
     s.setValue(QStringLiteral("general/resumeLastMode"), resumeLastMode);
     s.setValue(QStringLiteral("general/alternateSeconds"), alternateSec);
+    s.setValue(QStringLiteral("general/turnsDefault6"), true);
     s.setValue(QStringLiteral("general/staleEnabled"), staleEnabled);
     s.setValue(QStringLiteral("aprs/staleSeconds"), aprsStaleSec);
     s.setValue(QStringLiteral("adsb/staleSeconds"), adsbStaleSec);

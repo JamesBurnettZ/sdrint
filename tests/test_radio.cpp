@@ -474,42 +474,22 @@ private slots:
         QTRY_VERIFY(r.live(a));
     }
 
-    // "Take turns" on: a tab and a receiver share the dongle in turns, both
-    // ways round: the tab opened on the receiver's dongle, and the receiver
-    // started on the tab's.
-    void tabAndReceiverTakeTurns()
+    // "Take turns" on: an open tab still keeps the receiver's dongle
+    void tabOverridesTakingTurns()
     {
         const QString aprs = QStringLiteral("aprs");
         Rig r(1);
-        r.radio.setTurnMsForTest(600);
+        r.radio.setTurnSeconds(5);
+        r.ctl.setAlternateSeconds(5);
         r.ctl.start(aprs);
         QTRY_VERIFY(r.ctl.isActive(aprs));
         const quint64 a = r.radio.open(460.45e6, Mode::Nfm);
         QTRY_VERIFY(r.live(a));
+        QTest::qWait(6500);
+        QVERIFY(r.live(a));
         QVERIFY(!r.ctl.isActive(aprs));
-        QTRY_VERIFY_WITH_TIMEOUT(r.ctl.status(aprs).state == device::OwnerState::Running, 3000);   // the receiver's turn
-        QTRY_VERIFY(r.is(a, St::Waiting));
-        QVERIFY(r.radio.status(a).text.contains(QStringLiteral("receivers")));
-        QTRY_VERIFY_WITH_TIMEOUT(r.live(a), 3000);   // and the tab's again
-        QVERIFY(!r.ctl.isActive(aprs));
-        QTRY_VERIFY_WITH_TIMEOUT(r.ctl.status(aprs).state == device::OwnerState::Running, 3000);
         r.radio.close(a);
-        QTest::qWait(1500);
-        QCOMPARE(r.ctl.status(aprs).state, device::OwnerState::Running);   // alone again: keeps it
-    }
-
-    void receiverStartedLaterTakesTurns()
-    {
-        const QString aprs = QStringLiteral("aprs");
-        Rig r(1);
-        r.radio.setTurnMsForTest(600);
-        const quint64 a = r.radio.open(460.45e6, Mode::Nfm);
-        QTRY_VERIFY(r.live(a));
-        r.ctl.start(aprs);
-        QTRY_COMPARE(r.ctl.status(aprs).state, device::OwnerState::Running);
-        QVERIFY(!r.is(a, St::Yielded));
-        QTRY_VERIFY_WITH_TIMEOUT(r.live(a), 3000);   // its turn came round
-        QTRY_VERIFY_WITH_TIMEOUT(r.ctl.status(aprs).state == device::OwnerState::Running, 3000);
+        QTRY_VERIFY(r.ctl.isActive(aprs));
     }
 
     void receiverGetsTheOtherDongle()

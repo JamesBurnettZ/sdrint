@@ -202,7 +202,7 @@ private slots:
         QCOMPARE(r.st("ism"), OwnerState::Stopped);
         QVERIFY(r.ctl.isWaiting(QStringLiteral("ism")));
         QCOMPARE(r.ctl.statusBarText(),
-                 QStringLiteral("Monitoring: APRS + ADS-B + 433 MHz, alternating every 20 s (2 dongles)"));
+                 QStringLiteral("Monitoring: APRS + ADS-B + 433 MHz, alternating every 6 s (2 dongles)"));
         // turning 433 off ends the alternation; APRS keeps the dongle
         r.ctl.toggle(QStringLiteral("ism"));
         QVERIFY(!r.ctl.isSelected(QStringLiteral("ism")));

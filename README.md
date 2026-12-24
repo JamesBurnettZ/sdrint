@@ -80,12 +80,12 @@ A dongle takes in about 2 MHz at a time, so **one dongle receives and decodes
 any number of signals at once if they lie within about 1.6 MHz**. Beyond that:
 
 - With **one dongle**, the signal in front (and whatever fits beside it) is on
-  air and the others take turns. **Take turns** (*Settings → Dongles…*, 20 s by
-  default) applies to everything that shares a dongle, here or on a remote
-  receiver: the Data tab's receivers among themselves, the Tuner and frequency
-  tabs among themselves, and the two with each other (a tab opened on a
-  receiver's dongle, or a receiver started on a tab's, get it in turn). Off:
-  what has the dongle keeps it and the others wait. A sweep and listening
+  air and the others take turns. **Take turns** (*Settings → Dongles…*, 6 s by
+  default) applies to whatever shares a dongle, here or on a remote receiver:
+  the Data tab's receivers among themselves, and open frequencies among
+  themselves. An open frequency (the Tuner, its tab) always goes first: the
+  receivers on its dongle pause until it is closed. Off: what has the dongle
+  keeps it and the others wait. A sweep and listening
   exclude each other: the one you asked for last goes ahead.
 - **A sweep uses every free dongle**: one goes over the range again and again
   (the orange line), and the others verify what it finds (green boxes), from a

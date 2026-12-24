@@ -85,8 +85,9 @@ RadioDialog::RadioDialog(AppContext* ctx, QWidget* parent) : QDialog(parent)
     turns->setSpecialValueText(tr("off"));
     turns->setSuffix(tr(" s each"));
     turns->setValue(e->settings.alternateSec);
-    turns->setToolTip(tr("Whatever shares a dongle, here or on a remote receiver, takes turns on it this long each: the Data tab's "
-                         "receivers, the Tuner, frequency tabs, the scanlist and the sweep. Off: what has the dongle keeps it, the others wait."));
+    turns->setToolTip(tr("What shares a dongle, here or on a remote receiver, takes turns on it this long each: the Data tab's "
+                         "receivers, and open frequencies too far apart for one dongle. An open frequency (Tuner, its tab) always "
+                         "goes first: receivers on its dongle wait until it is closed. Off: what has the dongle keeps it."));
     form->addRow(tr("Take turns"), turns);
     v->addLayout(form);
 

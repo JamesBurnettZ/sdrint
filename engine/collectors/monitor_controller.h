@@ -114,7 +114,7 @@ private:
     QList<device::DongleInfo> m_devices;
     PanelMode m_lastMode = PanelMode::NoDongle;
     bool m_retry = true;
-    int m_dwellMs = 20000;
+    int m_dwellMs = 6000;
     QHash<QString, QTimer*> m_rotate;    // device -> turn timer
     QHash<QString, QString> m_onAir;     // device -> source that has it
 };
