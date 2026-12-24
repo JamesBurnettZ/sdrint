@@ -3,6 +3,7 @@
 #include "pages/data_page.h"
 
 #include "app_context.h"
+#include "core/app_paths.h"
 #include "helpers.h"
 #include "pages/packet_list.h"
 #include "pages/service_tab.h"
@@ -18,6 +19,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QSettings>
 #include <QSplitter>
 #include <QTimer>
 #include <QToolButton>
@@ -100,6 +102,7 @@ DataPage::DataPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
         {kSourceAprs, tr("APRS"), tr("APRS: stations, positions, weather and messages")},
         {kSourceAdsb, tr("ADS-B"), tr("ADS-B: aircraft on 1090 MHz")},
         {kSourceUat, tr("UAT"), tr("UAT: aircraft on 978 MHz (US, mostly below 18,000 ft), and the traffic the ground stations send")},
+        {kSourceVdl2, tr("VDL2"), tr("VDL Mode 2: ACARS messages between airliners and the ground, on up to 8 channels at once")},
         {kSourceMeshcore, tr("MeshCore"), tr("MeshCore: LoRa nodes and repeaters")},
         {kSourceMesh, tr("Meshtastic"), tr("Meshtastic: LoRa nodes")},
         {kSourceIsm, tr("433 MHz"), tr("433 MHz: weather stations, sensors and remotes (rtl_433)")},
@@ -176,6 +179,10 @@ DataPage::DataPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
     split->addWidget(bottom);
     split->setStretchFactor(0, 0);
     split->setStretchFactor(1, 1);
+    split->handle(1)->setToolTip(tr("Drag to share the room between the receivers and the packets"));
+    const QString key = QStringLiteral("window/dataSplit");
+    split->restoreState(AppPaths::settings()->value(key).toByteArray());
+    connect(split, &QSplitter::splitterMoved, this, [split, key] { AppPaths::settings()->setValue(key, split->saveState()); });
     v->addWidget(split, 1);
     connect(m_packets, &PacketList::eventActivated, this, &DataPage::eventActivated);
     connect(m_packets, &PacketList::showOnMap, this, &DataPage::showOnMap);
@@ -290,8 +297,17 @@ void DataPage::refresh()
                                   : tr("%n packet(s)", nullptr, int(cs.validPackets))));
 
         r.targetHz = e->targetHz(r.source);
+        QString freq = r.targetHz > 0 ? fmtMHz(r.targetHz, 3) : QString();
+        if (r.source == kSourceVdl2) {   // several channels: the spectrum shows them all
+            const QList<double> ch = m_ctx->settings().radio(r.source).freqsHz;
+            if (ch.size() > 1) {
+                const auto [lo, hi] = std::minmax_element(ch.begin(), ch.end());
+                r.targetHz = (*lo + *hi) / 2;
+                freq = tr("%1 channels").arg(ch.size());
+            }
+        }
         const QString name = QStringLiteral("<b>%1</b><br><span style='color:%2'>%3</span>")
-                                 .arg(r.title.toHtmlEscaped(), t.muted.name(), r.targetHz > 0 ? fmtMHz(r.targetHz, 3) : QString());
+                                 .arg(r.title.toHtmlEscaped(), t.muted.name(), freq);
         if (r.name->text() != name)
             r.name->setText(name);
         if (r.targetHz > 0)

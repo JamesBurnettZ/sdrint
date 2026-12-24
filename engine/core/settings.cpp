@@ -50,7 +50,7 @@ bool AppSettings::isMeshcoreBandwidth(double hz)
 
 const QStringList& AppSettings::radioSources()
 {
-    static const QStringList s{kSourceMeshcore, kSourceIsm, kSourceUat};
+    static const QStringList s{kSourceMeshcore, kSourceIsm, kSourceUat, kSourceVdl2};
     return s;
 }
 
@@ -66,6 +66,10 @@ AppSettings::Radio AppSettings::defaultRadio(const QString& source)
     } else if (source == kSourceUat) {
         r.freqsHz = {978e6};
         r.icon = {QStringLiteral("#ffb000"), 1.0};   // not used: they are aircraft
+    } else if (source == kSourceVdl2) {
+        // the common signalling channel first, then the others used in the US and Europe
+        r.freqsHz = {136.975e6, 136.650e6, 136.700e6, 136.725e6, 136.775e6, 136.800e6, 136.825e6, 136.875e6};
+        r.icon = {QStringLiteral("#ffb000"), 1.0};
     }
     return r;
 }
@@ -85,7 +89,14 @@ QString AppSettings::radioFreqError(const QString& source, const QList<double>& 
     for (double hz : f)
         if (!(hz >= 24e6 && hz <= 1766e6))
             return QStringLiteral("frequencies must be between 24 and 1766 MHz");
-    Q_UNUSED(source);
+    if (source == kSourceVdl2) {   // several channels, on one dongle
+        const auto [lo, hi] = std::minmax_element(f.begin(), f.end());
+        if (f.size() > 8)
+            return QStringLiteral("at most 8 channels");
+        if (*hi - *lo > 800e3)
+            return QStringLiteral("the channels must be within 800 kHz of each other");
+        return {};
+    }
     if (f.size() != 1)
         return QStringLiteral("one frequency only");
     return {};

@@ -49,7 +49,7 @@ QColor ThemeColors::source(const QString& id) const
         return tuner;
     if (id == kSourceIsm)
         return QColor(0xf0, 0xa0, 0x30);
-    if (id == kSourceUat)
+    if (id == kSourceUat || id == kSourceVdl2)
         return adsb;
     return accent;
 }

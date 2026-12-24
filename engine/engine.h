@@ -58,6 +58,7 @@ public:
     std::shared_ptr<MeshcoreCollector> meshcore;
     std::shared_ptr<IsmCollector> ism;
     std::shared_ptr<UatCollector> uat;
+    std::shared_ptr<Vdl2Collector> vdl2;
     MonitorController* controller = nullptr;
     DatabaseService* db = nullptr;
     dsp::SpectrumBus* bus = nullptr;

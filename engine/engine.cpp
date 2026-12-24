@@ -46,6 +46,7 @@ Engine::Engine(const EngineOptions& opts, QObject* parent) : QObject(parent), op
     meshcore = std::make_shared<MeshcoreCollector>();
     ism = std::make_shared<IsmCollector>();
     uat = std::make_shared<UatCollector>();
+    vdl2 = std::make_shared<Vdl2Collector>();
     controller = new MonitorController(arbiter, this);
     for (Collector* c : collectors())
         c->setSpectrumBus(bus);
@@ -55,6 +56,7 @@ Engine::Engine(const EngineOptions& opts, QObject* parent) : QObject(parent), op
     controller->addCollector(meshcore.get(), meshcore);
     controller->addCollector(ism.get(), ism);
     controller->addCollector(uat.get(), uat);
+    controller->addCollector(vdl2.get(), vdl2);
 
     for (Collector* c : collectors()) {
         connect(c, &Collector::eventDecoded, db, [this](const Event& e) { db->submit(e); });
@@ -95,7 +97,7 @@ Engine::~Engine()
 
 QList<Collector*> Engine::collectors() const
 {
-    return {aprs.get(), adsb.get(), mesh.get(), meshcore.get(), ism.get(), uat.get()};
+    return {aprs.get(), adsb.get(), mesh.get(), meshcore.get(), ism.get(), uat.get(), vdl2.get()};
 }
 
 void Engine::start()
@@ -148,7 +150,7 @@ void Engine::applySettings()
     mesh->setPpm(settings.meshPpm);
     mesh->setChannels(lora::meshChannelList(settings.meshDecodePublic, settings.meshChannels));
     meshcore->setModem(settings.meshcoreSf, settings.meshcoreBwHz);
-    for (RadioCollector* c : std::initializer_list<RadioCollector*>{meshcore.get(), ism.get(), uat.get()}) {
+    for (RadioCollector* c : std::initializer_list<RadioCollector*>{meshcore.get(), ism.get(), uat.get(), vdl2.get()}) {
         const AppSettings::Radio r = settings.radio(c->source());
         c->setFrequencies(r.freqsHz);
         c->setGain(r.gainTenths);

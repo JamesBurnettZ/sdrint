@@ -23,6 +23,7 @@ inline const QString kSourceMeshcore = QStringLiteral("meshcore"); // MeshCore L
 inline const QString kSourceIsm = QStringLiteral("ism");    // sensors and remotes on 433.92 MHz
 // Receivers whose events are aircraft (source adsb, payload.receiver says which)
 inline const QString kSourceUat = QStringLiteral("uat");    // 978 MHz UAT
+inline const QString kSourceVdl2 = QStringLiteral("vdl2");  // VDL Mode 2 (ACARS) on 136 MHz
 
 inline const QString kSourceRadio = QStringLiteral("radio"); // calls, messages and positions heard on signal tabs
 

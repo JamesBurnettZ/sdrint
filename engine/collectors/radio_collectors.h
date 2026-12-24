@@ -5,7 +5,10 @@
 //   MeshcoreCollector  MeshCore LoRa node adverts
 //   IsmCollector       sensors and remotes on 433.92 MHz (rtl_433)
 //   UatCollector       aircraft on 978 MHz UAT
+//   Vdl2Collector      VDL Mode 2 (ACARS) on 136 MHz, up to 8 channels at once
 #pragma once
+
+#include "adsb/vdl2.h"
 
 #include "adsb/aircraft_tracker.h"
 #include "adsb/uat.h"
@@ -97,6 +100,37 @@ private:
     adsb::AircraftTracker m_tracker;
     qint64 m_lastExpire = 0;
     quint64 m_uplinks = 0;
+};
+
+// VDL Mode 2: the ACARS messages of airliners and the ground, stored with
+// the aircraft (by its ICAO address); the other frames are counted. One
+// stream at 1.05 MS/s covers the channels (within 800 kHz), each brought down
+// to 105 kS/s and demodulated on its own.
+class Vdl2Collector : public RadioCollector {
+    Q_OBJECT
+public:
+    static constexpr double kRate = 1050000;
+    explicit Vdl2Collector(QObject* parent = nullptr);
+    double centerHz() const override;
+    double streamRate() const override { return kRate; }
+    static double centerFor(const QList<double>& channels);   // away from the dongle's DC spike
+
+protected:
+    void configureChain(double rate, double centerHz) override;
+    void processBlock(const dsp::cf* x, size_t n) override;
+
+private:
+    struct Channel {
+        double hz = 0;
+        dsp::Nco nco;
+        dsp::FirDecimator first, second;   // by 5, then by 2
+        adsb::Vdl2Demod demod;
+        std::vector<dsp::cf> mixed, mid, low;
+    };
+    void onFrame(const Channel& ch, const adsb::Vdl2Frame& f);
+
+    std::vector<std::unique_ptr<Channel>> m_channels;
+    QHash<QString, qint64> m_recent;
 };
 
 } // namespace sdrint

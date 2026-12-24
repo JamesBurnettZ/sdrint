@@ -9,13 +9,13 @@ namespace sdrint {
 
 const QStringList& allSourceIds()
 {
-    static const QStringList s{kSourceAprs, kSourceAdsb, kSourceMesh, kSourceMeshcore, kSourceIsm, kSourceUat};
+    static const QStringList s{kSourceAprs, kSourceAdsb, kSourceMesh, kSourceMeshcore, kSourceIsm, kSourceUat, kSourceVdl2};
     return s;
 }
 
 QString eventSourceOf(const QString& receiver)
 {
-    return receiver == kSourceUat ? kSourceAdsb : receiver;
+    return receiver == kSourceUat || receiver == kSourceVdl2 ? kSourceAdsb : receiver;
 }
 
 QString receiverOf(const Event& e)

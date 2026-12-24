@@ -190,4 +190,117 @@ void UatCollector::processBlock(const dsp::cf* x, size_t n)
     m_demod.process(x, n);
 }
 
+Vdl2Collector::Vdl2Collector(QObject* parent) : RadioCollector(kSourceVdl2, QStringLiteral("VDL2"), parent) {}
+
+double Vdl2Collector::centerFor(const QList<double>& f)
+{
+    if (f.isEmpty())
+        return 136.8e6;
+    const auto [lo, hi] = std::minmax_element(f.begin(), f.end());
+    const double reach = 0.4 * kRate, middle = (*lo + *hi) / 2;
+    // as far from every channel as it can be, up to 30 kHz (enough), and then near the middle
+    double best = middle, bestGap = -1;
+    for (double c = *hi - reach; c <= *lo + reach + 1; c += 2500) {
+        double gap = 30000;
+        for (double hz : f)
+            gap = std::min(gap, std::abs(hz - c));
+        if (gap > bestGap + 1 || (gap > bestGap - 1 && std::abs(c - middle) < std::abs(best - middle))) {
+            best = c;
+            bestGap = gap;
+        }
+    }
+    return best;
+}
+
+double Vdl2Collector::centerHz() const
+{
+    return centerFor(frequencies());
+}
+
+void Vdl2Collector::configureChain(double rate, double center)
+{
+    m_channels.clear();
+    const int d1 = std::max(1, int(std::lround(rate / (2 * adsb::kVdl2DemodRate))));
+    const double mid = rate / d1;
+    for (double hz : std::as_const(m_freqs)) {
+        if (std::abs(hz - center) > 0.45 * rate)
+            continue;   // not in what the dongle sends
+        auto ch = std::make_unique<Channel>();
+        ch->hz = hz;
+        ch->nco.setFrequency(center - hz, rate);
+        ch->first.configure(dsp::designLowpass(4 * d1 + 1, 30000, rate), d1);
+        ch->second.configure(dsp::designLowpass(63, 10500, mid), 2);
+        Channel* p = ch.get();
+        ch->demod.setCallback([this, p](const adsb::Vdl2Frame& f) { onFrame(*p, f); });
+        m_channels.push_back(std::move(ch));
+    }
+}
+
+void Vdl2Collector::processBlock(const dsp::cf* x, size_t n)
+{
+    for (auto& ch : m_channels) {
+        ch->mixed.resize(n);
+        ch->nco.mix(x, ch->mixed.data(), n);
+        ch->mid.resize(n / size_t(ch->first.decimation()) + 2);
+        const size_t m = ch->first.process(ch->mixed.data(), n, ch->mid.data());
+        ch->low.resize(m / 2 + 2);
+        const size_t k = ch->second.process(ch->mid.data(), m, ch->low.data());
+        ch->demod.process(ch->low.data(), k);
+    }
+}
+
+void Vdl2Collector::onFrame(const Channel& ch, const adsb::Vdl2Frame& f)
+{
+    noteDetected();
+    const qint64 now = sampleTimeMs();
+    const adsb::Vdl2Address* plane = f.src.aircraft() ? &f.src : f.dst.aircraft() ? &f.dst : nullptr;
+    if (!f.acars || !plane) {
+        noteValid();   // link management, acknowledgements, ground station beacons: counted
+        return;
+    }
+    const adsb::AcarsMessage& a = *f.acars;
+    const QString hex = QStringLiteral("%1").arg(plane->addr, 6, 16, QLatin1Char('0')).toUpper();
+    if (seenRecently(m_recent, hex + a.label + a.text, now, 30000)) {   // sent again when not acknowledged
+        noteValid();
+        return;
+    }
+    const bool fromPlane = plane == &f.src;
+    const adsb::Vdl2Address& other = fromPlane ? f.dst : f.src;
+    Event e;
+    e.tsMs = now;
+    e.source = kSourceAdsb;
+    e.sourceId = hex;
+    e.freqMhz = ch.hz / 1e6;
+    QStringList s{QStringLiteral("VDL2"), QStringLiteral("ACARS %1").arg(a.label)};
+    if (!a.registration.isEmpty())
+        s << a.registration;
+    if (!a.flight.isEmpty())
+        s << QStringLiteral("flight %1").arg(a.flight);
+    s << (fromPlane ? QStringLiteral("to the ground") : QStringLiteral("from the ground"));
+    if (!a.text.isEmpty())
+        s << a.text;
+    e.summary = s.join(QStringLiteral(" · "));
+    QJsonObject p{{QStringLiteral("link"), QStringLiteral("VDL2")},
+                  {QStringLiteral("receiver"), kSourceVdl2},
+                  {QStringLiteral("icao"), hex},
+                  {QStringLiteral("event"), QStringLiteral("acars")},
+                  {QStringLiteral("direction"), fromPlane ? QStringLiteral("downlink") : QStringLiteral("uplink")},
+                  {QStringLiteral("ground_station"), QStringLiteral("%1").arg(other.addr, 6, 16, QLatin1Char('0')).toUpper()},
+                  {QStringLiteral("label"), a.label},
+                  {QStringLiteral("mode"), QString(QLatin1Char(a.mode))},
+                  {QStringLiteral("block_id"), QString(QLatin1Char(a.blockId))}};
+    if (!a.registration.isEmpty())
+        p.insert(QStringLiteral("registration"), a.registration);
+    if (!a.flight.isEmpty())
+        p.insert(QStringLiteral("flight"), a.flight);
+    if (!a.msgNo.isEmpty())
+        p.insert(QStringLiteral("msg_no"), a.msgNo);
+    if (!a.text.isEmpty())
+        p.insert(QStringLiteral("text"), a.text);
+    if (fromPlane && f.dst.aircraft() == false)
+        p.insert(QStringLiteral("on_ground"), f.dst.status);
+    e.payload = p;
+    emitEvent(e);
+}
+
 } // namespace sdrint

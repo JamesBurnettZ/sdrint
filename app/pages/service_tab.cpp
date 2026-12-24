@@ -268,7 +268,7 @@ void ServiceTab::chooseDevice(AppContext* ctx, const QString& source, const QStr
         QTimer::singleShot(300, c, [c, source] { c->start(source); });
 }
 
-bool ServiceTab::tunable() const { return m_source != kSourceAdsb && m_source != kSourceUat; }
+bool ServiceTab::tunable() const { return m_source != kSourceAdsb && m_source != kSourceUat && m_source != kSourceVdl2; }
 
 // The channel meant by a click: LoRa needs its middle to within a fraction of
 // the width, which is hard to hit with the mouse.

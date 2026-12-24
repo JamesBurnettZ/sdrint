@@ -7,13 +7,15 @@ are, and decodes them:
 - **Sweep** a range: every signal that a decoder could verify is listed with its
   protocol, width, modulation and how often it is on the air. (Voice without a
   squelch code, such as airband, cannot be verified: type its frequency in.)
-- **Type in a frequency**: it is received, identified and decoded.
+- **Type in a frequency** on the Tuner tab: it is received, identified and decoded.
 - **Digital voice**: P25 Phase 1 and 2 (and following the calls of a trunked
   system), DMR, NXDN, D-STAR, System Fusion, dPMR, M17, X2-TDMA, EDACS/ProVoice
   (AMBE+2 voice, see *Voice codecs* below)
 - **Data**: POCSAG and FLEX pagers, AIS, ACARS, packet radio, EAS alerts,
   MDC-1200, RDS, 433/915 MHz sensors
-- **APRS, ADS-B, Meshtastic and MeshCore** with positions on an offline map
+- **APRS, ADS-B, UAT (978 MHz), Meshtastic and MeshCore** with positions on an
+  offline map, and **VDL Mode 2** (the ACARS messages of airliners, up to 8
+  channels on one dongle)
 - **Analog**: NBFM, FM broadcast, AM
 
 It is **receive only**, keeps everything in a local SQLite database and
@@ -44,7 +46,7 @@ you look at). On the left are the tabs:
 |---|---|
 | **Sweep** | The sweep and the list of everything found or typed in. Double-click a hit to open it. *Mark all as known* makes later finds stand out as new; *Learn my noise* ignores what the dongle itself produces. |
 | **Tuner** | Type in a frequency and *Tune*: its spectrum, waterfall, sound and decoders right there, as in a frequency's own tab. *Open in a tab* gives it a tab of its own. |
-| **Data** | Start / Stop for APRS, ADS-B, MeshCore, Meshtastic and the 433 MHz sensors, each with the dongle to use, its packet count and a small live spectrum. Receivers on the same dongle take turns, on this computer or through remote-sdr. Below them, every decoded packet, call and message, with search, pause, clear and export to CSV or JSON Lines. |
+| **Data** | Start / Stop for APRS, ADS-B, UAT, VDL2, MeshCore, Meshtastic and the 433 MHz sensors, each with the dongle to use, its packet count and a small live spectrum. Receivers on the same dongle take turns, on this computer or through remote-sdr. Below them, every decoded packet, call and message, with search, pause, clear and export to CSV or JSON Lines. |
 | **Scanlist** | Your own list of frequencies and ranges, and a scan that goes over it and stops where somebody talks (below). |
 | **Contacts** | Each station, aircraft, node, sensor or radio once, with the offline aircraft lookup. Double-click one for everything about it as plain text you can copy; right-click to see only its packets. *Heard in* is the map's time window: changing one changes the other. |
 | *a tab per signal* | Spectrum and waterfall (click to tune, Ctrl+click for a new tab, wheel to zoom where the mouse is), sound, recording, and the views that suit the signal: calls, talkgroups and radios for voice systems, messages, sensors, or the list of transmissions. |
