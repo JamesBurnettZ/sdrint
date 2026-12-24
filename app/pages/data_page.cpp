@@ -57,8 +57,10 @@ DataPage::DataPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
         r.stats->setWordWrap(true);
         r.stats->setMinimumWidth(200);
         r.stats->setMaximumWidth(260);
+        text->addStretch(1);
         text->addWidget(r.state);
         text->addWidget(r.stats);
+        text->addStretch(1);
         r.dongle = new DonglePicker(ctx, card);
         r.dongle->setMinimumContentsLength(30);
         r.play = new QPushButton(card);
@@ -68,7 +70,7 @@ DataPage::DataPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
         r.spec->setPeakHold(false);
         r.spec->setAverage(false);
         r.spec->setMinimumWidth(140);
-        r.spec->setFixedHeight(40);
+        r.spec->setFixedHeight(54);
         r.spec->setToolTip(tr("What the dongle hears around %1").arg(l.name));
         if (l.source.isEmpty())
             r.spec->setTargetHz(kIsmHz);
@@ -84,6 +86,7 @@ DataPage::DataPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
         g->addWidget(r.dongle, y, 3);
         g->addWidget(r.play, y, 4);
         g->addWidget(open, y, 5);
+        g->setRowMinimumHeight(y, 72);   // a third taller than the controls need
         ++y;
 
         const QString src = l.source;
