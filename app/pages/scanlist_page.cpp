@@ -6,6 +6,7 @@
 #include "helpers.h"
 #include "models/scan_model.h"
 #include "theme.h"
+#include "widgets/scan_bar.h"
 #include "widgets/dongle_picker.h"
 
 #include <QApplication>
@@ -116,6 +117,7 @@ ScanlistPage::ScanlistPage(AppContext* ctx, QWidget* parent) : QWidget(parent), 
     m_state = mutedLabel(QString(), card);
     m_state->setWordWrap(true);
     cv->addWidget(m_state);
+    cv->addWidget(new ScanBar(m_radio, card));
     row = new QHBoxLayout;
     row->setSpacing(8);
     m_squelch = new QSpinBox(card);

@@ -1385,6 +1385,8 @@ void RadioManager::planScanlist()
 {
     m_scanCh = scanChannels(m_scanlist, m_scanSkip);
     m_scanSteps = planScan(m_scanCh);
+    m_scanLevel = QVector<float>(m_scanCh.size(), -99.f);
+    m_scanStepNow = -1;
 }
 
 void RadioManager::setScanlist(const QList<ScanEntry>& list)
@@ -1527,7 +1529,10 @@ void RadioManager::onScanChunk(Rx& rx, const SweepChunk& c)
 {
     if (!m_scanOn || c.serial != m_scanSerial || !rx.ids.isEmpty() || c.step >= m_scanSteps.size())
         return;
-    const int i = busyChannel(c.db, c.binHz, c.centerHz, m_scanCh, m_scanSteps[c.step].channels, m_scanCfg.squelchDb);
+    if (m_scanLevel.size() != m_scanCh.size())
+        m_scanLevel = QVector<float>(m_scanCh.size(), -99.f);
+    m_scanStepNow = c.step;
+    const int i = busyChannel(c.db, c.binHz, c.centerHz, m_scanCh, m_scanSteps[c.step].channels, m_scanCfg.squelchDb, &m_scanLevel);
     if (i >= 0)
         scanStop(rx, m_scanCh[i]);
 }
@@ -1591,6 +1596,17 @@ void RadioManager::holdScan(bool on)
 {
     m_scanHold = on && scanStopped();
     emit changed();
+}
+
+RadioManager::ScanView RadioManager::scanView() const
+{
+    ScanView v;
+    v.channels = m_scanCh;
+    v.levelDb = m_scanLevel;
+    v.squelchDb = m_scanCfg.squelchDb;
+    if (m_scanOn && !scanStopped() && m_scanStepNow >= 0 && m_scanStepNow < m_scanSteps.size() && scanRx())
+        v.stepNow = m_scanSteps[m_scanStepNow].channels;
+    return v;
 }
 
 RadioManager::ScanStatus RadioManager::scanStatus() const

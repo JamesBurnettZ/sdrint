@@ -181,6 +181,16 @@ public:
     void holdScan(bool on);      // stays on the frequency
     bool scanHeld() const { return m_scanHold; }
     void hearScan();             // the scan is heard, not the signal in front
+    // What the scan sees, for the scan bar: every channel, lowest first, its
+    // level above the noise when last looked at (dB; -99: not yet) and the
+    // step it is looking at now (-1: none: stopped, or not scanning).
+    struct ScanView {
+        QList<ScanChannel> channels;
+        QVector<float> levelDb;
+        QList<int> stepNow;   // the channels of the step looked at now
+        double squelchDb = 0;
+    };
+    ScanView scanView() const;
     QString chosenScanlistDevice() const { return m_scanDevice; }
     void chooseScanlistDevice(const QString& id);
     double heardFrequency() const;   // of what the sound comes from; 0: nothing
@@ -350,6 +360,8 @@ private:
     quint64 m_scanSig = 0;       // what it listens to; not in m_order
     QList<ScanChannel> m_scanCh;
     QList<ScanStep> m_scanSteps;
+    QVector<float> m_scanLevel;  // per channel, as ScanView
+    int m_scanStepNow = -1;
     QSet<qint64> m_scanSkip;     // Hz
     quint64 m_scanSerial = 0;
     qint64 m_scanSince = 0;      // stopped then, ...

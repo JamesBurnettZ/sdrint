@@ -67,8 +67,9 @@ int addToScanlist(QList<ScanEntry>& list, const QList<ScanEntry>& more);
 QList<ScanChannel> scanChannels(const QList<ScanEntry>& list, const QSet<qint64>& skip = {});
 QList<ScanStep> planScan(const QList<ScanChannel>& channels);
 // The busiest channel of a step (index into channels), or -1. db: the power per
-// bin around centerHz, lowest frequency first.
+// bin around centerHz, lowest frequency first. levels (if given, as long as
+// channels): each channel of the step gets its level above the noise, in dB.
 int busyChannel(const QVector<float>& db, double binHz, double centerHz, const QList<ScanChannel>& channels,
-                const QList<int>& which, double squelchDb);
+                const QList<int>& which, double squelchDb, QVector<float>* levels = nullptr);
 
 } // namespace sdrint::radio

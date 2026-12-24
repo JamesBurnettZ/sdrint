@@ -212,7 +212,7 @@ QList<ScanStep> planScan(const QList<ScanChannel>& ch)
 }
 
 int busyChannel(const QVector<float>& db, double binHz, double centerHz, const QList<ScanChannel>& channels,
-                const QList<int>& which, double squelchDb)
+                const QList<int>& which, double squelchDb, QVector<float>* levels)
 {
     const int n = int(db.size());
     if (n < 16)
@@ -234,6 +234,8 @@ int busyChannel(const QVector<float>& db, double binHz, double centerHz, const Q
     for (const int i : which) {
         const ScanChannel& c = channels[i];
         const double half = measuredHalfHz(c.mode), l = level(c.freqHz, half);
+        if (levels && i < levels->size())
+            (*levels)[i] = float(std::max(l, -20.0));
         if (l < bestDb)
             continue;
         // or is it only the edge of a stronger one beside it?
