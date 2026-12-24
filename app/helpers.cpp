@@ -27,6 +27,8 @@ QString sourceName(const QString& s)
         return QStringLiteral("Radio");
     if (s == kSourceIsm)
         return QStringLiteral("433 MHz");
+    if (s == kSourceUat)
+        return QStringLiteral("UAT");
     return s;
 }
 

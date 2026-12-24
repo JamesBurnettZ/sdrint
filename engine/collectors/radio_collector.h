@@ -54,9 +54,10 @@ protected:
 
     // Time of the sample being processed (wall clock live, sample clock offline).
     qint64 sampleTimeMs() const;
-    void emitEvent(const Event& e);   // counts it as a valid packet
+    void emitEvent(const Event& e, bool count = true);   // counts it as a valid packet
     void noteDetected(quint64 n = 1) { m_detected.fetch_add(n); }
     void noteBad(quint64 n = 1) { m_badCrc.fetch_add(n); }
+    void noteValid(quint64 n = 1) { m_valid.fetch_add(n); }   // a good packet that is not stored
     QList<double> m_freqs;            // copy taken at stream start (device thread)
 
 private:

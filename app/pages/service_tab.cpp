@@ -149,7 +149,7 @@ ServiceTab::ServiceTab(AppContext* ctx, const QString& source, QWidget* parent) 
     m_proxy = new EntityFilterProxy(this);
     m_proxy->setSourceModel(m_model);
     m_proxy->setSortRole(EntityTableModel::SortRole);
-    m_proxy->setSources({source});
+    m_proxy->setSources({eventSourceOf(source)});
     auto* who = tableFor(m_proxy, EntityTableModel::Summary);
     who->setSortingEnabled(true);
     who->sortByColumn(EntityTableModel::LastSeen, Qt::DescendingOrder);
@@ -180,7 +180,7 @@ ServiceTab::ServiceTab(AppContext* ctx, const QString& source, QWidget* parent) 
     wv->addWidget(filter);
     wv->addWidget(who);
     connect(filter, &QLineEdit::textChanged, m_proxy, &EntityFilterProxy::setText);
-    views->addTab(whoBox, source == kSourceAdsb ? tr("Aircraft") : source == kSourceAprs ? tr("Stations") : source == kSourceIsm ? tr("Sensors") : tr("Nodes"));
+    views->addTab(whoBox, eventSourceOf(source) == kSourceAdsb ? tr("Aircraft") : source == kSourceAprs ? tr("Stations") : source == kSourceIsm ? tr("Sensors") : tr("Nodes"));
     if (source == kSourceAprs || source == kSourceMesh)
         views->addTab(messages, tr("Messages"));
     else
@@ -233,7 +233,9 @@ ServiceTab::ServiceTab(AppContext* ctx, const QString& source, QWidget* parent) 
     connect(t, &QTimer::timeout, this, &ServiceTab::refresh);
     t->start(500);
     EventFilter f;
-    f.sources = sourceBit(source);
+    f.sources = sourceBit(eventSourceOf(source));
+    if (eventSourceOf(source) != source)
+        f.text = sourceName(source) + QStringLiteral(" · ");   // its summaries start so
     f.windowMs = 24LL * 3600 * 1000;
     f.limit = 1000;
     m_eventsRequest = e->db->requestEvents(f);
@@ -266,7 +268,7 @@ void ServiceTab::chooseDevice(AppContext* ctx, const QString& source, const QStr
         QTimer::singleShot(300, c, [c, source] { c->start(source); });
 }
 
-bool ServiceTab::tunable() const { return m_source != kSourceAdsb; }
+bool ServiceTab::tunable() const { return m_source != kSourceAdsb && m_source != kSourceUat; }
 
 // The channel meant by a click: LoRa needs its middle to within a fraction of
 // the width, which is hard to hit with the mouse.
@@ -352,7 +354,7 @@ void ServiceTab::reload()
 
 void ServiceTab::onEvent(const Event& e)
 {
-    if (e.source != m_source)
+    if (receiverOf(e) != m_source)
         return;
     m_spec->pulse();
     m_packets->prependEvents({e});

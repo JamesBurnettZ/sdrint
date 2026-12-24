@@ -9,8 +9,19 @@ namespace sdrint {
 
 const QStringList& allSourceIds()
 {
-    static const QStringList s{kSourceAprs, kSourceAdsb, kSourceMesh, kSourceMeshcore, kSourceIsm};
+    static const QStringList s{kSourceAprs, kSourceAdsb, kSourceMesh, kSourceMeshcore, kSourceIsm, kSourceUat};
     return s;
+}
+
+QString eventSourceOf(const QString& receiver)
+{
+    return receiver == kSourceUat ? kSourceAdsb : receiver;
+}
+
+QString receiverOf(const Event& e)
+{
+    const QString r = e.payload.value(QStringLiteral("receiver")).toString();
+    return r.isEmpty() ? e.source : r;
 }
 
 const QStringList& eventSourceIds()

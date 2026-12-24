@@ -21,8 +21,16 @@ inline const QString kSourceAdsb = QStringLiteral("adsb");
 inline const QString kSourceMesh = QStringLiteral("mesh");  // Meshtastic LoRa packets
 inline const QString kSourceMeshcore = QStringLiteral("meshcore"); // MeshCore LoRa node adverts
 inline const QString kSourceIsm = QStringLiteral("ism");    // sensors and remotes on 433.92 MHz
+// Receivers whose events are aircraft (source adsb, payload.receiver says which)
+inline const QString kSourceUat = QStringLiteral("uat");    // 978 MHz UAT
 
 inline const QString kSourceRadio = QStringLiteral("radio"); // calls, messages and positions heard on signal tabs
+
+// The source a receiver's events are stored under: adsb for UAT and VDL2,
+// else the receiver's own.
+QString eventSourceOf(const QString& receiver);
+// The receiver an event came from (payload.receiver if it says, else its source).
+QString receiverOf(const struct Event& e);
 
 // Every receiver, in display order.
 const QStringList& allSourceIds();

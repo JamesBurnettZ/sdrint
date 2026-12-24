@@ -50,7 +50,7 @@ bool AppSettings::isMeshcoreBandwidth(double hz)
 
 const QStringList& AppSettings::radioSources()
 {
-    static const QStringList s{kSourceMeshcore, kSourceIsm};
+    static const QStringList s{kSourceMeshcore, kSourceIsm, kSourceUat};
     return s;
 }
 
@@ -63,6 +63,9 @@ AppSettings::Radio AppSettings::defaultRadio(const QString& source)
     } else if (source == kSourceIsm) {
         r.freqsHz = {433.92e6};
         r.icon = {QStringLiteral("#f0a030"), 1.0};
+    } else if (source == kSourceUat) {
+        r.freqsHz = {978e6};
+        r.icon = {QStringLiteral("#ffb000"), 1.0};   // not used: they are aircraft
     }
     return r;
 }

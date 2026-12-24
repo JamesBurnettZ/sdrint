@@ -99,6 +99,7 @@ DataPage::DataPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
     } lines[] = {
         {kSourceAprs, tr("APRS"), tr("APRS: stations, positions, weather and messages")},
         {kSourceAdsb, tr("ADS-B"), tr("ADS-B: aircraft on 1090 MHz")},
+        {kSourceUat, tr("UAT"), tr("UAT: aircraft on 978 MHz (US, mostly below 18,000 ft), and the traffic the ground stations send")},
         {kSourceMeshcore, tr("MeshCore"), tr("MeshCore: LoRa nodes and repeaters")},
         {kSourceMesh, tr("Meshtastic"), tr("Meshtastic: LoRa nodes")},
         {kSourceIsm, tr("433 MHz"), tr("433 MHz: weather stations, sensors and remotes (rtl_433)")},

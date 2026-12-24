@@ -110,9 +110,10 @@ qint64 RadioCollector::sampleTimeMs() const
     return nowUtcMs();
 }
 
-void RadioCollector::emitEvent(const Event& e)
+void RadioCollector::emitEvent(const Event& e, bool count)
 {
-    m_valid.fetch_add(1);
+    if (count)
+        m_valid.fetch_add(1);
     noteEvent(e);
 }
 

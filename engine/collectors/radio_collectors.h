@@ -4,7 +4,11 @@
 // The newer receivers:
 //   MeshcoreCollector  MeshCore LoRa node adverts
 //   IsmCollector       sensors and remotes on 433.92 MHz (rtl_433)
+//   UatCollector       aircraft on 978 MHz UAT
 #pragma once
+
+#include "adsb/aircraft_tracker.h"
+#include "adsb/uat.h"
 
 #include "collectors/radio_collector.h"
 #include "decode/rtl433.h"
@@ -71,6 +75,28 @@ private:
     std::vector<dsp::cf> m_mixed, m_low;
     std::unique_ptr<decode::Rtl433> m_rtl;
     QHash<QString, qint64> m_recent;
+};
+
+// UAT on 978 MHz: aircraft (and the traffic the ground stations send) go to
+// the map as aircraft, like ADS-B on 1090 MHz; ground station uplinks are
+// counted. Tuned on the channel at 2.083334 MS/s, two samples a bit.
+class UatCollector : public RadioCollector {
+    Q_OBJECT
+public:
+    explicit UatCollector(QObject* parent = nullptr);
+    double centerHz() const override;
+    double streamRate() const override { return adsb::kUatRate; }
+    quint64 uplinks() const { return m_uplinks; }
+
+protected:
+    void configureChain(double rate, double centerHz) override;
+    void processBlock(const dsp::cf* x, size_t n) override;
+
+private:
+    adsb::UatDemod m_demod;
+    adsb::AircraftTracker m_tracker;
+    qint64 m_lastExpire = 0;
+    quint64 m_uplinks = 0;
 };
 
 } // namespace sdrint

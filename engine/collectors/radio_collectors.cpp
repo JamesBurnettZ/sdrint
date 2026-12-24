@@ -150,4 +150,44 @@ void IsmCollector::onReport(const QString& model, const QString& text)
     emitEvent(e);
 }
 
+UatCollector::UatCollector(QObject* parent) : RadioCollector(kSourceUat, QStringLiteral("UAT"), parent)
+{
+    m_demod.setCallbacks(
+        [this](const adsb::UatReport& r, int) {
+            const qint64 now = sampleTimeMs();
+            noteDetected();
+            if (now - m_lastExpire > 5000) {
+                m_tracker.expire(now);
+                m_lastExpire = now;
+            }
+            noteValid();   // a frame: one or two events, or none (no news)
+            for (Event e : m_tracker.update(r.report, now)) {
+                e.summary = QStringLiteral("UAT · ") + e.summary;
+                emitEvent(e, false);
+            }
+        },
+        [this](const adsb::UatUplink&, int) {
+            noteDetected();
+            noteValid();   // ground station: weather and flight information, not stored
+            ++m_uplinks;
+        });
+}
+
+double UatCollector::centerHz() const
+{
+    const QList<double> f = frequencies();
+    return f.isEmpty() ? 978e6 : f.first();
+}
+
+void UatCollector::configureChain(double, double)
+{
+    m_demod.reset();
+    m_tracker.freqMhz = (m_freqs.isEmpty() ? 978e6 : m_freqs.first()) / 1e6;
+}
+
+void UatCollector::processBlock(const dsp::cf* x, size_t n)
+{
+    m_demod.process(x, n);
+}
+
 } // namespace sdrint
