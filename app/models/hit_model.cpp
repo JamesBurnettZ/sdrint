@@ -68,7 +68,7 @@ QVariant HitModel::data(const QModelIndex& ix, int role) const
         case Confidence:
             return service ? tr("Receiver") : h.ignored ? tr("Ignored")
                    : h.confidence == radio::Hit::Confirmed ? tr("Verified")
-                                                           : tr("Added by you");
+                                                           : tr("Not verified");
         case Note: return h.note;
         }
     } else if (role == SortRole) {

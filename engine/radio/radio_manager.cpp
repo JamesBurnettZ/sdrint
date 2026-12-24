@@ -1920,24 +1920,23 @@ void RadioManager::talkBlock(quint64 vfo, const decode::TapBlock& b, const decod
     const double ms = !b.narrow.empty() ? b.narrow.size() * 1000.0 / decode::TapBlock::kNarrowRate
                                         : b.wide.size() * 1000.0 / decode::TapBlock::kWideRate;
     const qint64 now = nowMs();
-    if (auto it = m_talk.find(vfo); it != m_talk.end() && it->since && std::fabs(it->hz - b.freqHz) > 1) {
+    if (auto it = m_talk.find(vfo); it != m_talk.end() && std::fabs(it->hz - b.freqHz) > 1) {
         endTalk(vfo, it->hz, dec, mode, via);   // the scan went on to another channel
         m_talk.erase(it);
     }
+    if (!b.open && !m_talk.contains(vfo))
+        return;   // quiet, as most of the time
     Talk& t = m_talk[vfo];
+    if (!t.since) {
+        t.since = now;
+        t.hz = b.freqHz;
+        t.speech.reset();
+    }
     if (b.open) {
-        if (!t.since) {
-            t = Talk{};
-            t.since = now;
-            t.hz = b.freqHz;
-        }
         t.openMs += ms;
         t.lastOpen = now;
     }
-    if (!t.since) {
-        m_talk.remove(vfo);
-        return;
-    }
+    t.speech.feed(b, mode == Mode::Am);
     if ((!b.open && now - t.lastOpen > kTalkGapMs) || now - t.since > kLongestTalkMs) {
         endTalk(vfo, b.freqHz, dec, mode, via);
         m_talk.remove(vfo);
@@ -1971,13 +1970,15 @@ void RadioManager::endTalk(quint64 vfo, double hz, const decode::Decoder* dec, M
         if (k == QLatin1String("tone"))
             tone = dec->protocol();   // CTCSS / DCS
     }
+    const SpeechMeter::Result sp = t.speech.result();
+    const bool carrierOnly = sp.known && !sp.speech;   // a signal, but nobody talking
     Event e;
     e.tsMs = t.since;
     e.source = kSourceVoice;
     e.sourceId = QStringLiteral("%1 MHz").arg(hz / 1e6, 0, 'f', 4);
     e.name = channelName(hz);
     e.freqMhz = hz / 1e6;
-    QStringList s{QStringLiteral("Talked %1 s").arg(t.openMs / 1000, 0, 'f', 1)};
+    QStringList s{(carrierOnly ? QStringLiteral("Carrier only %1 s") : QStringLiteral("Talked %1 s")).arg(t.openMs / 1000, 0, 'f', 1)};
     if (t.peakDb > -90)
         s << QStringLiteral("%1 dB").arg(t.peakDb, 0, 'f', 0);
     s << modeLabel(mode);
@@ -1995,6 +1996,11 @@ void RadioManager::endTalk(quint64 vfo, double hz, const decode::Decoder* dec, M
         p.insert(QStringLiteral("tone"), tone);
     if (!e.name.isEmpty())
         p.insert(QStringLiteral("channel"), e.name);
+    if (sp.known) {   // no answer: too short to tell, or not measured (wide signals): taken as talk
+        p.insert(QStringLiteral("speech"), sp.speech);
+        p.insert(QStringLiteral("loudness_spread_db"), std::round(sp.spreadDb * 10) / 10);
+        p.insert(QStringLiteral("loudness_range_db"), std::round(sp.rangeDb));
+    }
     e.payload = p;
     emit event(e);
 }

@@ -51,8 +51,10 @@ struct Hit {
     {
         return confidence == Confirmed && (channelChecked || channel != decode::ChannelUse::Unknown || !decode::isTrunkable(protocol));
     }
-    // Only what is certain is shown: verified signals, and what the user typed in.
-    bool listed() const { return !service.isEmpty() || manual || confidence == Confirmed; }
+    // The Sweep tab's list: only what sweeps found and verified. (Frequencies
+    // tuned on the Tuner or a tab are known here too, to learn what they are,
+    // but not listed.)
+    bool listed() const { return service.isEmpty() && seen > 0 && confidence == Confirmed; }
     int activePercent() const { return looks > 0 ? int(100.0 * seen / looks + 0.5) : 0; }
     QString widthClass() const;   // "Narrow", "Wide", ...
     QJsonObject toJson() const;
@@ -84,7 +86,8 @@ public:
     void setChannel(quint64 id, decode::ChannelUse use, bool checked);
     void markControl(quint64 id, bool on);
     void remove(quint64 id);
-    void clearFound();          // everything found by sweeps
+    void clearFound();          // everything but the receivers and what is ignored
+    void clearIgnored();        // what is ignored (learned as noise)
     void markAllKnown();
     void ignoreAllFound();      // "learn my noise"
 

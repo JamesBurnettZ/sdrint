@@ -32,12 +32,13 @@ private:
     void addTalker(const device::TuneConfig& cfg, size_t pairs, qint64 tMs);
 
 public:
-    // Somebody talks on GMRS channel 1 (analog FM) for 3 s every 10 s.
-    static constexpr double kTalkerHz = 462.5625e6;
-    static constexpr qint64 kTalkEveryMs = 10000, kTalkMs = 3000;
+    // Somebody talks on GMRS channel 1 (analog FM) for 3 s every 10 s; on
+    // GMRS 4 a radio is keyed for 3 s, 5 s later, with nobody talking.
+    static constexpr double kTalkerHz = 462.5625e6, kCarrierHz = 462.6375e6;
+    static constexpr qint64 kTalkEveryMs = 10000, kTalkMs = 3000, kCarrierAtMs = 5000;
 
 private:
-    double m_talkPhase = 0;
+    double m_talkPhase = 0, m_carrierPhase = 0;
 
     std::shared_ptr<SimWorld> m_world;
     int m_index;

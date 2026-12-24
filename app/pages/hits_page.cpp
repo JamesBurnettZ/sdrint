@@ -147,7 +147,7 @@ HitsPage::HitsPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
     auto* noise = new QPushButton(tr("Learn my noise"), this);
     noise->setToolTip(tr("Sweeps once with the antenna unplugged: what is found then comes from the dongle or the computer and is ignored"));
     auto* clear = new QPushButton(tr("Clear"), this);
-    clear->setToolTip(tr("Remove what sweeps found (not what you typed in, ignored or wrote a note on)"));
+    clear->setToolTip(tr("Empty the list (when it shows the ignored ones: forget what was learned as noise)"));
     bar->addWidget(m_show);
     bar->addWidget(m_text);
     bar->addWidget(m_count, 1);
@@ -213,7 +213,12 @@ HitsPage::HitsPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
                                      QMessageBox::Ok | QMessageBox::Cancel) == QMessageBox::Ok)
             startSweep(true);
     });
-    connect(clear, &QPushButton::clicked, m_radio->hits(), &radio::HitList::clearFound);
+    connect(clear, &QPushButton::clicked, this, [this] {
+        if (m_show->currentIndex() == HitFilter::Ignored)
+            m_radio->hits()->clearIgnored();
+        else
+            m_radio->hits()->clearFound();
+    });
     connect(m_table, &QTableView::doubleClicked, this, &HitsPage::activate);
     auto* enter = new QShortcut(QKeySequence(Qt::Key_Return), m_table);
     enter->setContext(Qt::WidgetShortcut);
@@ -302,7 +307,7 @@ void HitsPage::refresh()
     }
     int open = 0;
     for (const radio::Hit& h : m_radio->hits()->hits())
-        open += !h.listed() && !h.ignored;
+        open += h.service.isEmpty() && h.seen > 0 && !h.listed() && !h.ignored;
     m_count->setText(tr("%n listed", nullptr, m_filter->rowCount()) + (open ? tr(" · %1 not verified yet").arg(open) : QString()));
 }
 

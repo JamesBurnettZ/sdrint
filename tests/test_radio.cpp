@@ -332,7 +332,7 @@ private slots:
             l.identified(id, QStringLiteral("C4FM"), QStringLiteral("P25 Phase 1"), Hit::Confirmed);
             l.identified(id, QStringLiteral("FM"), QStringLiteral("Analog voice"), Hit::Likely);   // a guess does not undo it
             QCOMPARE(l.find(id)->protocol, QStringLiteral("P25 Phase 1"));
-            QVERIFY(l.find(id)->listed());
+            QVERIFY(!l.find(id)->listed());   // tuned to, not found by a sweep
             l.swept(462e6, 463e6, {Peak{462.5624e6, 9000, 20}});
             l.swept(462e6, 463e6, {});
             QCOMPARE(l.at(462.5625e6)->activePercent(), 50);
@@ -342,6 +342,7 @@ private slots:
             QVERIFY(!l.at(462.5625e6)->listed());
             l.swept(460e6, 461e6, {Peak{460.8e6, 2500, 25}});
             l.identified(l.at(460.8e6)->id, QStringLiteral("4FSK"), QStringLiteral("NXDN96"), Hit::Confirmed);
+            QVERIFY(l.at(460.8e6)->listed());   // found and verified
             l.markAllKnown();
             QVERIFY(!l.at(462.5625e6)->isNew);
             l.setNote(id, QStringLiteral("county"));
@@ -357,9 +358,15 @@ private slots:
         QCOMPARE(l.at(460.45e6)->confidence, Hit::Confirmed);
         QVERIFY(l.at(460.45e6)->control() && !l.at(460.45e6)->markedControl);
         QVERIFY(!l.at(460.8e6));   // the dongle's own clock
-        l.clearFound();
-        QVERIFY(l.at(460.45e6));
+        l.swept(462e6, 463e6, {Peak{462.6125e6, 9000, 20}});
+        l.setIgnored(l.at(462.6125e6)->id, true);
+        l.clearFound();   // everything
+        QVERIFY(!l.at(460.45e6));
         QVERIFY(!l.at(462.5625e6));
+        QVERIFY(l.service(kSourceAprs));
+        QVERIFY(l.at(462.6125e6));   // ignored: kept, ...
+        l.clearIgnored();
+        QVERIFY(!l.at(462.6125e6));   // ... until those are cleared
     }
 
     // ---------------------------------------------------- sharing the dongles

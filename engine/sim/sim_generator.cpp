@@ -63,22 +63,36 @@ void SimGenerator::generate(const device::TuneConfig& cfg, uint8_t* out, size_t 
 void SimGenerator::addTalker(const device::TuneConfig& cfg, size_t pairs, qint64 tMs)
 {
     const double fs = cfg.sampleRate;
-    const double rel = kTalkerHz - double(cfg.centerHz);
-    if (fs <= 0 || std::fabs(rel) > 0.45 * fs)
+    if (fs <= 0)
+        return;
+    const double rel = kTalkerHz - double(cfg.centerHz), relCarrier = kCarrierHz - double(cfg.centerHz);
+    const bool talker = std::fabs(rel) <= 0.45 * fs, carrier = std::fabs(relCarrier) <= 0.45 * fs;
+    if (!talker && !carrier)
         return;
     double audio = 0;
     for (size_t i = 0; i < pairs; ++i) {
         const double tm = double(tMs) + double(i) * 1000.0 / fs;
-        if (std::fmod(tm, double(kTalkEveryMs)) >= double(kTalkMs))
-            continue;
-        if (i % 32 == 0) {   // a voice: two tones, rising and falling three times a second
-            const double s = tm / 1000.0;
-            audio = (0.6 * std::sin(2 * M_PI * 400 * s) + 0.4 * std::sin(2 * M_PI * 900 * s)) * (0.6 + 0.4 * std::sin(2 * M_PI * 3 * s));
+        const double inCycle = std::fmod(tm, double(kTalkEveryMs));
+        if (talker && inCycle < double(kTalkMs)) {
+            if (i % 32 == 0) {
+                // a voice: two tones in syllables of about 1/4 s, silent
+                // between them, and a pause between "words"
+                const double s = tm / 1000.0;
+                const double syl = std::max(0.0, std::sin(2 * M_PI * 4 * s));
+                const double word = std::fmod(s, 1.0) < 0.75 ? 1.0 : 0.0;
+                audio = (0.6 * std::sin(2 * M_PI * 400 * s) + 0.4 * std::sin(2 * M_PI * 900 * s)) * syl * word;
+            }
+            m_talkPhase += 2 * M_PI * (rel + 2500 * audio) / fs;
+            if (m_talkPhase > 2 * M_PI)
+                m_talkPhase -= 2 * M_PI * std::floor(m_talkPhase / (2 * M_PI));
+            m_buf[i] += cf(0.25f * float(std::cos(m_talkPhase)), 0.25f * float(std::sin(m_talkPhase)));
         }
-        m_talkPhase += 2 * M_PI * (rel + 2500 * audio) / fs;
-        if (m_talkPhase > 2 * M_PI)
-            m_talkPhase -= 2 * M_PI * std::floor(m_talkPhase / (2 * M_PI));
-        m_buf[i] += cf(0.25f * float(std::cos(m_talkPhase)), 0.25f * float(std::sin(m_talkPhase)));
+        if (carrier && inCycle >= double(kCarrierAtMs) && inCycle < double(kCarrierAtMs + kTalkMs)) {   // keyed, silent
+            m_carrierPhase += 2 * M_PI * relCarrier / fs;
+            if (m_carrierPhase > 2 * M_PI)
+                m_carrierPhase -= 2 * M_PI * std::floor(m_carrierPhase / (2 * M_PI));
+            m_buf[i] += cf(0.25f * float(std::cos(m_carrierPhase)), 0.25f * float(std::sin(m_carrierPhase)));
+        }
     }
 }
 

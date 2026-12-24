@@ -12,6 +12,7 @@
 #include "device/sim_backend.h"
 #include "radio/radio_manager.h"
 
+#include <QJsonDocument>
 #include <QSet>
 #include <QtTest>
 
@@ -98,10 +99,23 @@ private slots:
                 voice << e;
         });
         const quint64 id = radio.open(SimGenerator::kTalkerHz, radio::Mode::Nfm);
-        radio.open(462.6125e6, radio::Mode::Nfm);   // nobody there
+        radio.open(462.6125e6, radio::Mode::Nfm);                 // nobody there
+        radio.open(SimGenerator::kCarrierHz, radio::Mode::Nfm);   // keyed, nobody talking
         radio.setOrigin(id, QStringLiteral("Tuner"));
-        QTRY_VERIFY_WITH_TIMEOUT(voice.size() >= 1, 17000);
-        const Event& e = voice.first();
+        auto on = [&voice](double mhz) {
+            for (const Event& x : std::as_const(voice))
+                if (std::abs(x.freqMhz - mhz) < 1e-6)
+                    return &x;
+            return static_cast<const Event*>(nullptr);
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(on(462.5625) && on(462.6375), 17000);
+        const Event& c = *on(462.6375);
+        QVERIFY2(!c.payload.value(QStringLiteral("speech")).toBool(true), qPrintable(c.summary));
+        QVERIFY(c.summary.startsWith(QLatin1String("Carrier only")));
+        QVERIFY(!isContact(c));   // kept, but not somebody
+        const Event& e = *on(462.5625);
+        QVERIFY2(e.payload.value(QStringLiteral("speech")).toBool(), qPrintable(QJsonDocument(e.payload).toJson()));
+        QVERIFY(e.summary.startsWith(QLatin1String("Talked")));
         QCOMPARE(e.sourceId, QStringLiteral("462.5625 MHz"));
         QCOMPARE(e.freqMhz, 462.5625);
         const double s = e.payload.value(QStringLiteral("duration_s")).toDouble();
@@ -109,7 +123,7 @@ private slots:
         QCOMPARE(e.payload.value(QStringLiteral("via")).toString(), QStringLiteral("Tuner"));
         QVERIFY(isContact(e));
         for (const Event& x : std::as_const(voice))
-            QCOMPARE(x.sourceId, QStringLiteral("462.5625 MHz"));
+            QVERIFY(x.sourceId == QLatin1String("462.5625 MHz") || x.sourceId == QLatin1String("462.6375 MHz"));
         radio.shutdown();
         arb.stopAll();
         arb.waitIdle(3000);

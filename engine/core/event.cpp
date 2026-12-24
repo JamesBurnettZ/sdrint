@@ -24,8 +24,8 @@ bool isContact(const Event& e)
         return true;
     const QJsonObject& p = e.payload;
     auto has = [&p](const char* k) { return p.contains(QLatin1String(k)); };
-    if (e.source == kSourceVoice)
-        return true;
+    if (e.source == kSourceVoice)   // somebody talked, unless it was only a carrier
+        return p.value(QStringLiteral("speech")).toBool(true);
     if (e.source == kSourceAprs) {
         const QString t = p.value(QStringLiteral("type")).toString();
         return t == QLatin1String("position") || t == QLatin1String("mic-e") || t == QLatin1String("object") || t == QLatin1String("item")

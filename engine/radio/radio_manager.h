@@ -29,6 +29,7 @@
 
 #include "radio/hits.h"
 #include "radio/scanlist.h"
+#include "radio/speech.h"
 #include "radio/wide_receiver.h"
 
 #include <QElapsedTimer>
@@ -198,6 +199,7 @@ private:
         qint64 since = 0, lastOpen = 0;
         double hz = 0, openMs = 0;
         float peakDb = -99;
+        SpeechMeter speech;
     };
     void talkBlock(quint64 vfo, const decode::TapBlock& b, const decode::Decoder* dec, Mode mode, const QString& via);
     void endTalk(quint64 vfo, double hz, const decode::Decoder* dec, Mode mode, const QString& via);

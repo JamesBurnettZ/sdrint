@@ -334,7 +334,13 @@ void HitList::remove(quint64 id)
 
 void HitList::clearFound()
 {
-    m_hits.removeIf([](const Hit& h) { return h.service.isEmpty() && !h.manual && !h.ignored && h.note.isEmpty(); });
+    m_hits.removeIf([this](const Hit& h) { return h.service.isEmpty() && !h.ignored && !m_held.contains(h.id); });
+    touch();
+}
+
+void HitList::clearIgnored()
+{
+    m_hits.removeIf([](const Hit& h) { return h.service.isEmpty() && h.ignored; });
     touch();
 }
 
