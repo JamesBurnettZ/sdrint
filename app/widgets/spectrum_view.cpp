@@ -57,7 +57,15 @@ QSize SpectrumView::sizeHint() const
 
 QSize SpectrumView::minimumSizeHint() const
 {
-    return QSize(200, m_compact ? 70 : 140);
+    return m_mini ? QSize(80, 24) : QSize(200, m_compact ? 70 : 140);
+}
+
+void SpectrumView::setMini(bool mini)
+{
+    m_mini = mini;
+    m_compact = m_compact || mini;
+    updateGeometry();
+    requestFrame();
 }
 
 void SpectrumView::setLabel(const QString& text)
@@ -278,9 +286,9 @@ void SpectrumView::display(const dsp::SpectrumRow& full, bool isNew)
 
 QRectF SpectrumView::plotRect() const
 {
-    const double left = m_compact ? 6 : 44;
-    const double top = m_compact ? 6 : 10;
-    const double bottom = m_compact ? 18 : 24;
+    const double left = m_mini ? 1 : m_compact ? 6 : 44;
+    const double top = m_mini ? 1 : m_compact ? 6 : 10;
+    const double bottom = m_mini ? 1 : m_compact ? 18 : 24;
     double h = height() - top - bottom;
     if (m_waterfallOn)
         h = std::max(60.0, h * 0.45);
@@ -454,8 +462,8 @@ void SpectrumView::paintEvent(QPaintEvent*)
             gridLines.append(QLineF(x, pr.top(), x, pr.bottom()));
             const QString label = QString::number(f / 1e6, 'f', decimals);
             const double half = fm.horizontalAdvance(label) / 2 + 2;
-            if (x - half < pr.left() || x + half > pr.right())
-                continue;   // would be cut off at the edge
+            if (m_mini || x - half < pr.left() || x + half > pr.right())
+                continue;   // no room, or would be cut off at the edge
             p.setPen(c.gridText);
             p.drawText(QRectF(x - 40, pr.bottom() + 2, 80, fm.height()), Qt::AlignHCenter | Qt::AlignTop, label);
         }
@@ -577,8 +585,8 @@ void SpectrumView::paintEvent(QPaintEvent*)
         p.restore();
         p.setRenderHint(QPainter::Antialiasing);
 
-        // hover readout
-        if (m_hoverX >= 0) {
+        // hover readout (no room for it in a mini one)
+        if (m_hoverX >= 0 && !m_mini) {
             const double x = pr.left() + m_hoverX * pr.width();
             const size_t bin = std::min(n - 1, size_t(m_hoverX * n));
             const double hz = m_centerHz + (m_hoverX - 0.5) * m_spanHz;
@@ -595,7 +603,7 @@ void SpectrumView::paintEvent(QPaintEvent*)
         }
     } else {
         p.setPen(c.muted);
-        p.drawText(pr, Qt::AlignCenter, tr("Waiting for samples…"));
+        p.drawText(pr, Qt::AlignCenter, m_mini ? tr("Waiting…") : tr("Waiting for samples…"));
     }
 
     // label

@@ -45,7 +45,7 @@ you look at). On the left are the tabs:
 | **Sweep** | The sweep and the list of everything found or typed in. Double-click a hit to open it. *Mark all as known* makes later finds stand out as new; *Learn my noise* ignores what the dongle itself produces. |
 | **Contacts** | Above, each station, aircraft, node or radio once; below, every decoded packet, call and message. Click a contact to see only its packets, and *Show all* to go back. One search and filter for both. Export to CSV or JSON Lines. Includes the offline aircraft lookup. |
 | **Scanlist** | Your own list of frequencies and ranges, and a scan that goes over it and stops where somebody talks (below). |
-| **Data** | Play / Stop for APRS, ADS-B, MeshCore, Meshtastic and the 433 MHz sensors, each with the dongle to use. |
+| **Data** | Start / Stop for APRS, ADS-B, MeshCore, Meshtastic and the 433 MHz sensors, each with the dongle to use and a small live spectrum. |
 | *a tab per signal* | Spectrum and waterfall (click to tune, Ctrl+click for a new tab, wheel to zoom where the mouse is), sound, recording, and the views that suit the signal: calls, talkgroups and radios for voice systems, messages, sensors, or the list of transmissions. |
 
 The mouse works the same way in the spectrum of the APRS, Meshtastic and MeshCore

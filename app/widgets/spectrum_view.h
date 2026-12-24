@@ -28,6 +28,7 @@ public:
     void setLabel(const QString& text);
     void setTargetHz(double hz);
     void setCompact(bool compact);          // dashboard: short, fewer labels
+    void setMini(bool mini);                // a small trace in a list: no labels, thin edges
     void setPeakHold(bool on);
     void setAverage(bool on);
     void setAutoRange(bool on, double minDb = -120, double maxDb = -10);
@@ -87,6 +88,7 @@ private:
     double m_viewCenter = 0, m_viewSpan = 0, m_bandwidth = 0;
     int m_wheel = 0;
     bool m_compact = false;
+    bool m_mini = false;
     bool m_peakOn = true;
     bool m_avgOn = true;
     bool m_auto = true;

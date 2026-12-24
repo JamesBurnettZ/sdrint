@@ -2,22 +2,25 @@
 // Copyright (C) 2026 SDRInt contributors
 //
 // The Data tab: one row each for APRS, ADS-B, MeshCore, Meshtastic and the 433 MHz
-// sensors, with the dongle to use and a Play / Stop button. The receivers are
+// sensors, with the dongle to use and a Start / Stop button, and a small spectrum while it runs. The receivers are
 // the same as in their own tabs; 433 is a signal at 433.92 MHz, whose rtl_433
 // decoder names the sensors.
 #pragma once
 
+#include "dsp/spectrum_tap.h"
 #include "radio/radio_manager.h"
 
 #include <QWidget>
 
 class QLabel;
+class QShowEvent;
 class QPushButton;
 
 namespace sdrint::ui {
 
 class AppContext;
 class DonglePicker;
+class SpectrumView;
 
 class DataPage : public QWidget {
     Q_OBJECT
@@ -39,12 +42,16 @@ protected:
 private:
     struct Row {
         QString source;   // empty: 433
-        QLabel *state, *stats;
+        QString title;
+        QLabel *name, *state, *stats;
         DonglePicker* dongle;
         QPushButton* play;
+        SpectrumView* spec;   // shown while it is started
+        QString specSource;   // its rows on the SpectrumBus
     };
     void refresh();
     void playStop(const Row& r);
+    void onRow(const dsp::SpectrumRow& row);
 
     AppContext* m_ctx;
     QList<Row> m_rows;
