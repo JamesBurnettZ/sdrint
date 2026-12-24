@@ -48,6 +48,7 @@ private:
         QPushButton* play;
         SpectrumView* spec;   // shown while it is started
         QString specSource;   // its rows on the SpectrumBus
+        double targetHz = 0;  // its frequency, in the middle of the spectrum
     };
     void refresh();
     void playStop(const Row& r);

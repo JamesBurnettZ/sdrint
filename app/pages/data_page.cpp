@@ -15,6 +15,7 @@
 #include <QPushButton>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <cmath>
 
 namespace sdrint::ui {
@@ -132,8 +133,18 @@ void DataPage::onRow(const dsp::SpectrumRow& row)
     if (!isVisible())
         return;
     for (Row& r : m_rows)
-        if (r.spec->isVisible() && !r.specSource.isEmpty() && row.source == r.specSource)
+        if (r.spec->isVisible() && !r.specSource.isEmpty() && row.source == r.specSource) {
+            // The dongle is often tuned beside the frequency (away from its DC
+            // spike): show the widest part of the row that has it in the middle.
+            const double half = r.targetHz > 0 ? std::min(r.targetHz - (row.centerHz - row.sampleRateHz / 2),
+                                                          row.centerHz + row.sampleRateHz / 2 - r.targetHz)
+                                               : 0;
+            if (half > 16 * row.binHz())
+                r.spec->setView(r.targetHz, 2 * half);
+            else
+                r.spec->setView(0, 0);
             r.spec->push(row);
+        }
 }
 
 quint64 DataPage::ismSignal() const
@@ -223,6 +234,7 @@ void DataPage::refresh()
                                  .arg(r.title.toHtmlEscaped(), t.muted.name(), hz > 0 ? fmtMHz(hz, 3) : QString());
         if (r.name->text() != name)
             r.name->setText(name);
+        r.targetHz = hz;
         if (hz > 0)
             r.spec->setTargetHz(hz);
         r.spec->setVisible(on);
