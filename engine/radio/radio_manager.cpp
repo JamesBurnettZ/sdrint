@@ -90,6 +90,7 @@ RadioManager::RadioManager(device::DeviceArbiter* arbiter, MonitorController* co
         ++m_turnOffset;
         replan();
     });
+    connect(&m_share, &QTimer::timeout, this, &RadioManager::shareTurn);
     connect(m_arb, &device::DeviceArbiter::stateChanged, this, &RadioManager::onOwnerState);
     connect(m_ctl, &MonitorController::changed, this, &RadioManager::replanSoon);
 }
@@ -147,6 +148,7 @@ void RadioManager::shutdown()
     m_down = true;
     m_tick.stop();
     m_turn.stop();
+    m_share.stop();
     m_replan.stop();
     m_hits->save();
     save();
@@ -159,6 +161,35 @@ void RadioManager::shutdown()
             s->dec->stop();
     for (const auto& rx : std::as_const(m_rx))
         endSweepOn(*rx);
+}
+
+void RadioManager::setTurnSeconds(int s)
+{
+    s = s > 0 ? std::clamp(s, 5, 600) : 0;
+    if (s == m_cfg.turnsSec)
+        return;
+    m_cfg.turnsSec = s;
+    m_share.stop();   // started again by the replan, at the new length
+    if (s == 0)
+        m_receiversTurn.clear();
+    replanSoon();
+    emit changed();
+}
+
+void RadioManager::shareTurn()
+{
+    if (!m_receiversTurn.isEmpty()) {   // the receivers had their turn
+        m_receiversTurn.clear();
+        replan();
+        return;
+    }
+    for (const auto& rx : QList(m_rx))
+        if (!rx->paused.isEmpty()) {   // their turn now
+            m_receiversTurn.insert(rx->device);
+            m_turnBack.insert(rx->device);
+            releaseRx(rx, true);
+        }
+    replan();
 }
 
 void RadioManager::setConfig(const Config& c)
@@ -447,6 +478,9 @@ RadioManager::Status RadioManager::status(quint64 id) const
     } else if (m_sweepOn && !sweepers().isEmpty() && (sweepers().size() == m_rx.size() || (s && sweepDevices().contains(s->device)))) {
         st.state = State::Sweeping;
         st.text = tr("Paused while sweeping");
+    } else if (!m_receiversTurn.isEmpty() && (m_rx.isEmpty() || (s && m_receiversTurn.contains(s->device)))) {
+        st.state = State::Waiting;
+        st.text = tr("Waiting for its turn: the receivers have the dongle");
     } else if ((m_rx.isEmpty() && m_yielded) || (s && m_yieldedDevices.contains(s->device))) {
         st.state = State::Yielded;
         st.text = tr("Paused: the dongle is used by another receiver");
@@ -717,9 +751,14 @@ void RadioManager::replan()
     QHash<QString, QStringList> paused;
     // none is free: take one from a receiver, unless each job was given its own
     if (pool.isEmpty() && !m_yielded && std::any_of(jobs.begin(), jobs.end(), [](const Job& j) { return j.want.isEmpty(); })) {
-        QString dev = usable(m_cfg.deviceId) ? m_cfg.deviceId : QString();
+        QString dev;
+        for (const QString& d : std::as_const(m_turnBack))
+            if (dev.isEmpty() && usable(d) && !m_receiversTurn.contains(d))
+                dev = d;
+        if (dev.isEmpty() && usable(m_cfg.deviceId) && !m_receiversTurn.contains(m_cfg.deviceId))
+            dev = m_cfg.deviceId;
         for (const device::DongleInfo& d : devs)
-            if (dev.isEmpty() && d.openable)
+            if (dev.isEmpty() && d.openable && !m_receiversTurn.contains(d.id))
                 dev = d.id;
         if (!dev.isEmpty()) {
             pauseReceiversOn(dev, &paused[dev]);
@@ -760,7 +799,7 @@ void RadioManager::replan()
                 continue;
             }
             if (!pool.contains(j.want)) {   // a receiver has it: it was asked for, so take it over
-                if (m_yieldedDevices.contains(j.want))
+                if (m_yieldedDevices.contains(j.want) || m_receiversTurn.contains(j.want))
                     continue;
                 pauseReceiversOn(j.want, &paused[j.want]);
                 pool.append(j.want);
@@ -789,6 +828,17 @@ void RadioManager::replan()
             m_turn.start();
     } else {
         m_turn.stop();
+    }
+    // with the receivers: while one is lent, or they have their turn
+    const bool lent = std::any_of(m_rx.begin(), m_rx.end(), [](const auto& rx) { return !rx->paused.isEmpty(); });
+    if (m_cfg.turnsSec > 0 && (lent || !m_receiversTurn.isEmpty())) {
+        m_share.setInterval(m_turnMs > 0 ? m_turnMs : m_cfg.turnsSec * 1000);
+        if (!m_share.isActive())
+            m_share.start();   // the one that just got the dongle has a full turn
+    } else {
+        m_share.stop();
+        m_receiversTurn.clear();
+        m_turnBack.clear();
     }
 
     const QStringList used = taken;
@@ -854,8 +904,15 @@ void RadioManager::onOwnerState(const QString& owner, device::OwnerState s, cons
         rx->state = s;
         rx->message = msg;
         if (s == device::OwnerState::Stopped && msg.contains(QLatin1String("taken by"))) {
-            m_yieldedDevices.insert(rx->device);
-            m_yielded = true;   // a receiver was started on this dongle: it is theirs now
+            if (m_cfg.turnsSec > 0) {
+                // a receiver was started on this dongle: its turn, then the signals'
+                m_receiversTurn.insert(rx->device);
+                m_turnBack.insert(rx->device);
+                m_share.stop();   // a full turn from now
+            } else {
+                m_yieldedDevices.insert(rx->device);
+                m_yielded = true;   // it is theirs now
+            }
             rx->paused.clear();
             releaseRx(rx, false);
             replanSoon();

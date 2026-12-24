@@ -98,6 +98,8 @@ public:
     void shutdown();
     HitList* hits() const { return m_hits; }
     Config config() const { return m_cfg; }
+    void setTurnSeconds(int s);   // Settings' "Take turns"; 0: off
+    void setTurnMsForTest(int ms) { m_cfg.turnsSec = 5; m_turnMs = ms; }
     void setConfig(const Config& c);
 
     // signals
@@ -328,6 +330,13 @@ private:
     QSet<QString> m_yieldedDevices;
     bool m_yielded = false;      // a receiver was given the dongle: do not take it back unasked
     QTimer m_replan, m_tick, m_turn;
+    // Taking turns with the receivers (the Data tab): a dongle lent to the
+    // signals, the scanlist or the sweep goes back to them every turn.
+    QTimer m_share;
+    int m_turnMs = 0;   // tests: shorter turns
+    QSet<QString> m_receiversTurn;   // dongles the receivers have for this turn
+    QSet<QString> m_turnBack;        // dongles shared that way: taken back after it
+    void shareTurn();
     int m_turnOffset = 0;
 
     bool m_sweepOn = false, m_sweepFirst = false;

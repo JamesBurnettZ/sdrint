@@ -185,7 +185,7 @@ void MonitorController::updateRotation(const QString& deviceId)
         t = new QTimer(this);
         connect(t, &QTimer::timeout, this, [this, deviceId] { rotate(deviceId); });
     }
-    if (selectedOn(deviceId).size() >= 2) {
+    if (m_dwellMs > 0 && selectedOn(deviceId).size() >= 2) {
         t->start(m_dwellMs);   // (re)start: the source that just went on air gets a full turn
     } else {
         t->stop();
@@ -200,7 +200,7 @@ void MonitorController::refreshRotations()
     for (const QString& s : std::as_const(m_order))
         devs.insert(m_entries[s].assigned);
     for (const QString& d : std::as_const(devs)) {
-        const bool should = selectedOn(d).size() >= 2;
+        const bool should = m_dwellMs > 0 && selectedOn(d).size() >= 2;
         QTimer* t = m_rotate.value(d);
         if (should != (t && t->isActive()))
             updateRotation(d);
@@ -406,6 +406,8 @@ QString MonitorController::statusBarText() const
         return QStringLiteral("Switching... (%1)").arg(dongles);
     if (names.isEmpty())
         return QStringLiteral("Stopped (%1)").arg(dongles);
+    if (alt && m_dwellMs == 0)
+        return QStringLiteral("Monitoring: %1, the others waiting (%2)").arg(names.join(QStringLiteral(" + ")), dongles);
     if (alt)
         return QStringLiteral("Monitoring: %1, alternating every %2 s (%3)")
             .arg(names.join(QStringLiteral(" + ")))
@@ -443,10 +445,15 @@ bool MonitorController::alternating() const
 
 void MonitorController::setAlternateSeconds(int s)
 {
-    m_dwellMs = std::clamp(s, 5, 600) * 1000;
+    m_dwellMs = s > 0 ? std::clamp(s, 5, 600) * 1000 : 0;   // 0: no turns, the one on air keeps the dongle
     for (auto it = m_rotate.cbegin(); it != m_rotate.cend(); ++it)
-        if (it.value()->isActive())
-            it.value()->start(m_dwellMs);
+        if (it.value()->isActive()) {
+            if (m_dwellMs > 0)
+                it.value()->start(m_dwellMs);
+            else
+                it.value()->stop();
+        }
+    refreshRotations();
     emit changed();
 }
 

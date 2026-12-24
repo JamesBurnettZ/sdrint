@@ -162,6 +162,7 @@ void Engine::applySettings()
     for (const QString& src : allSourceIds())
         radio->hits()->setServiceFrequency(src, targetHz(src));
     controller->setAlternateSeconds(settings.alternateSec);
+    radio->setTurnSeconds(settings.alternateSec);   // the same turns for the signals and the sweep
     controller->setPreferredDevice(kSourceAprs, settings.aprsDeviceId);
     controller->setPreferredDevice(kSourceAdsb, settings.adsbDeviceId);
     controller->setPreferredDevice(kSourceMesh, settings.meshDeviceId);

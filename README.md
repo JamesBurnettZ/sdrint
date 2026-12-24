@@ -80,8 +80,13 @@ A dongle takes in about 2 MHz at a time, so **one dongle receives and decodes
 any number of signals at once if they lie within about 1.6 MHz**. Beyond that:
 
 - With **one dongle**, the signal in front (and whatever fits beside it) is on
-  air and the others wait, or take turns (*Dongles… → Take turns*). A sweep and
-  listening exclude each other: the one you asked for last goes ahead.
+  air and the others take turns. **Take turns** (*Settings → Dongles…*, 20 s by
+  default) applies to everything that shares a dongle, here or on a remote
+  receiver: the Data tab's receivers among themselves, the Tuner and frequency
+  tabs among themselves, and the two with each other (a tab opened on a
+  receiver's dongle, or a receiver started on a tab's, get it in turn). Off:
+  what has the dongle keeps it and the others wait. A sweep and listening
+  exclude each other: the one you asked for last goes ahead.
 - **A sweep uses every free dongle**: one goes over the range again and again
   (the orange line), and the others verify what it finds (green boxes), from a
   queue. *Sweep with* picks the dongle that sweeps and *Verify with* the one or
@@ -113,7 +118,7 @@ tab. sdrint can use both kinds at once.
    - Windows, in a terminal opened as administrator:
      `remote-sdr --install --password something-long` (`--uninstall` removes it)
    - Linux: `sudo systemctl enable --now remote-sdr`
-2. In sdrint, press *Dongles…*, *Add* under *Remote receivers*, type the name or
+2. In sdrint, open *Settings → Dongles…*, press *Add* under *Remote receivers*, type the name or
    IP address of that computer, and *OK*.
 
 The dongle is only opened while sdrint receives from it, and one sdrint at a time
@@ -211,7 +216,7 @@ sudo modprobe -r rtl2832_sdr dvb_usb_rtl28xxu rtl2832
 
 sdrint looks for dongles every two seconds, so a dongle can be plugged in or
 out at any time. Each new dongle is opened once to check it; the result is
-shown in a banner, the status bar and *Dongles…*.
+shown in a banner, the status bar and *Settings → Dongles…*.
 
 | Shown | Meaning and fix |
 |---|---|

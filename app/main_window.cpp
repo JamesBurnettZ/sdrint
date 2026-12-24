@@ -105,7 +105,6 @@ MainWindow::MainWindow(AppContext* ctx, QWidget* parent) : QMainWindow(parent), 
     auto* hits = new HitsPage(ctx, this);
     connect(hits, &HitsPage::openSignal, this, &MainWindow::openSignal);
     connect(hits, &HitsPage::openService, this, &MainWindow::openService);
-    connect(hits, &HitsPage::openRadioSettings, this, &MainWindow::openRadioSettings);
     addFixed(QStringLiteral("sweep"), tr("Sweep"), hits);
     m_tuner = new TunerPage(ctx, this);
     connect(m_tuner, &TunerPage::openSignal, this, &MainWindow::openSignal);
@@ -144,6 +143,13 @@ MainWindow::MainWindow(AppContext* ctx, QWidget* parent) : QMainWindow(parent), 
     gear->setText(QStringLiteral("⚙"));
     gear->setToolTip(tr("Settings"));
     gear->setAutoRaise(true);
+    gear->setPopupMode(QToolButton::MenuButtonPopup);   // the arrow: Settings, Dongles
+    {
+        auto* m = new QMenu(gear);
+        m->addAction(tr("&Settings…"), this, &MainWindow::openSettings);
+        m->addAction(tr("&Dongles…"), this, &MainWindow::openRadioSettings);
+        gear->setMenu(m);
+    }
     connect(gear, &QToolButton::clicked, this, &MainWindow::openSettings);
     m_showMap = new QAction(tr("Show &map"), this);
     m_showMap->setCheckable(true);
@@ -392,8 +398,6 @@ void MainWindow::buildMenus()
     receivers->addSeparator();
     receivers->addAction(tr("Start all"), m_ctx->engine()->controller, &MonitorController::startAll);
     receivers->addAction(tr("Stop all"), m_ctx->engine()->controller, &MonitorController::stopAll);
-    receivers->addSeparator();
-    receivers->addAction(tr("&Dongles…"), this, &MainWindow::openRadioSettings);
 
     QMenu* view = menuBar()->addMenu(tr("&View"));
     const std::pair<QString, QString> pages[] = {{QStringLiteral("sweep"), tr("&Sweep")}, {QStringLiteral("tuner"), tr("&Tuner")}, {QStringLiteral("data"), tr("&Data")}, {QStringLiteral("scanlist"), tr("Sc&anlist")}, {QStringLiteral("contacts"), tr("&Contacts")}};
@@ -426,8 +430,11 @@ void MainWindow::buildMenus()
     });
     full->setShortcut(QKeySequence::FullScreen);
 
-    view->addSeparator();
-    view->addAction(tr("&Settings"), this, &MainWindow::openSettings);
+    QMenu* settings = menuBar()->addMenu(tr("&Settings"));
+    QAction* prefs = settings->addAction(tr("&Settings…"), this, &MainWindow::openSettings);
+    prefs->setShortcut(QKeySequence::Preferences);
+    prefs->setMenuRole(QAction::PreferencesRole);
+    settings->addAction(tr("&Dongles…"), this, &MainWindow::openRadioSettings);
 
     QMenu* help = menuBar()->addMenu(tr("&Help"));
     QAction* about = help->addAction(tr("&About sdrint"), this, [this] {

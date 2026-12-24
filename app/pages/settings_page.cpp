@@ -361,7 +361,6 @@ struct SettingsPage::Ui {
     QLabel* homeInfo;
     std::optional<double> homeLat, homeLon;
     bool homeError = false;
-    QSpinBox* alternateSec;
     QCheckBox* resumeLast;
     QCheckBox* staleEnabled;
     QSpinBox *aprsStale, *adsbStale, *meshStale;
@@ -678,8 +677,6 @@ SettingsPage::SettingsPage(AppContext* ctx, QWidget* parent) : QWidget(parent), 
     }
     {
         auto [card, form] = makeCard(tr("Receivers"), QString());
-        u.alternateSec = secondsBox(5, 3600, card);
-        form->addRow(tr("Turn length when sharing a dongle"), u.alternateSec);
         u.resumeLast = new QCheckBox(tr("Start the receivers that were on when sdrint was closed"), card);
         form->addRow(QString(), u.resumeLast);
         u.staleEnabled = new QCheckBox(tr("Mark stations as stale when not heard for a while"), card);
@@ -1020,7 +1017,6 @@ void SettingsPage::load()
     u.homeLon = s.homeLon;
     u.home->setText(s.homeLat && s.homeLon ? map::formatDecimal(*s.homeLat, *s.homeLon) : QString());
     refreshLocationLabel();
-    u.alternateSec->setValue(s.alternateSec);
     u.resumeLast->setChecked(s.resumeLastMode);
     u.staleEnabled->setChecked(s.staleEnabled);
     u.aprsStale->setValue(s.aprsStaleSec);
@@ -1135,7 +1131,6 @@ bool SettingsPage::apply()
              u.home);
     s.homeLat = u.homeLat;
     s.homeLon = u.homeLon;
-    s.alternateSec = u.alternateSec->value();
     s.resumeLastMode = u.resumeLast->isChecked();
     s.staleEnabled = u.staleEnabled->isChecked();
     s.aprsStaleSec = u.aprsStale->value();

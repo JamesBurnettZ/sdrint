@@ -84,9 +84,9 @@ RadioDialog::RadioDialog(AppContext* ctx, QWidget* parent) : QDialog(parent)
     turns->setRange(0, 600);
     turns->setSpecialValueText(tr("off"));
     turns->setSuffix(tr(" s each"));
-    turns->setValue(cfg.turnsSec);
-    turns->setToolTip(tr("Open signals too far apart for the dongles there are: off lets the one in front keep the dongle, "
-                         "otherwise they take turns"));
+    turns->setValue(e->settings.alternateSec);
+    turns->setToolTip(tr("Whatever shares a dongle, here or on a remote receiver, takes turns on it this long each: the Data tab's "
+                         "receivers, the Tuner, frequency tabs, the scanlist and the sweep. Off: what has the dongle keeps it, the others wait."));
     form->addRow(tr("Take turns"), turns);
     v->addLayout(form);
 
@@ -162,6 +162,7 @@ RadioDialog::RadioDialog(AppContext* ctx, QWidget* parent) : QDialog(parent)
     v->addWidget(bb);
     connect(bb, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(bb, &QDialogButtonBox::accepted, this, [this, ctx, e, r, prefer, gain, sq, turns, ppm, remotes] {
+        e->settings.alternateSec = turns->value() > 0 ? std::max(5, turns->value()) : 0;
         if (remotes) {
             QList<AppSettings::Remote> l;
             for (int i = 0; i < remotes->rowCount(); ++i) {
@@ -177,13 +178,13 @@ RadioDialog::RadioDialog(AppContext* ctx, QWidget* parent) : QDialog(parent)
                 l.append({address, static_cast<QLineEdit*>(remotes->cellWidget(i, 1))->text()});
             }
             e->settings.remotes = l;
-            ctx->settingsChanged();
         }
+        ctx->settingsChanged();
         auto c = r->config();
         c.deviceId = prefer->currentData().toString();
         c.gainTenths = gain->currentData().toInt();
         c.squelchDb = sq->value();
-        c.turnsSec = turns->value() > 0 ? std::max(5, turns->value()) : 0;
+        c.turnsSec = e->settings.alternateSec;
         for (auto it = ppm.cbegin(); it != ppm.cend(); ++it)
             c.ppm[it.key()] = it.value()->value();
         r->setConfig(c);

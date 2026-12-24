@@ -194,7 +194,9 @@ void AppSettings::load(QSettings& s)
     homeLat = optDouble(s.value(QStringLiteral("home/lat")));
     homeLon = optDouble(s.value(QStringLiteral("home/lon")));
     resumeLastMode = s.value(QStringLiteral("general/resumeLastMode"), false).toBool();
-    alternateSec = std::clamp(s.value(QStringLiteral("general/alternateSeconds"), d.alternateSec).toInt(), 5, 600);
+    alternateSec = std::clamp(s.value(QStringLiteral("general/alternateSeconds"), d.alternateSec).toInt(), 0, 600);
+    if (alternateSec > 0)
+        alternateSec = std::max(alternateSec, 5);
     staleEnabled = s.value(QStringLiteral("general/staleEnabled"), false).toBool();
     aprsStaleSec = std::clamp(s.value(QStringLiteral("aprs/staleSeconds"), 0).toInt(), 0, 7 * 86400);
     adsbStaleSec = std::clamp(s.value(QStringLiteral("adsb/staleSeconds"), 0).toInt(), 0, 7 * 86400);

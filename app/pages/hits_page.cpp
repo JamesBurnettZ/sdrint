@@ -87,9 +87,6 @@ HitsPage::HitsPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
     row->addWidget(m_dongle);
     m_start = new QPushButton(card);
     row->addWidget(m_start);
-    auto* dongles = new QPushButton(tr("Dongles…"), card);
-    dongles->setToolTip(tr("Gain, frequency correction, squelch"));
-    row->addWidget(dongles);
     cv->addLayout(row);
     row = new QHBoxLayout;
     row->setSpacing(8);
@@ -193,7 +190,6 @@ HitsPage::HitsPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
     v->addWidget(split, 1);
 
     // ---- what it does
-    connect(dongles, &QPushButton::clicked, this, &HitsPage::openRadioSettings);
     connect(m_band, &QComboBox::activated, this, [this](int i) {
         if (i > 0)
             setRangeFields(kBands[i - 1].lo * 1e6, kBands[i - 1].hi * 1e6);

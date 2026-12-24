@@ -271,6 +271,21 @@ private slots:
         QTRY_VERIFY(r.adsb.bytes.load() > b);
     }
 
+    void turnsOff()   // "Take turns" off: the one on air keeps the dongle
+    {
+        Rig r(1);
+        r.ctl.setAlternateSeconds(0);
+        r.ctl.toggle(QStringLiteral("aprs"));
+        QTRY_COMPARE(r.st("aprs"), OwnerState::Running);
+        r.ctl.toggle(QStringLiteral("adsb"));
+        QTRY_COMPARE(r.st("adsb"), OwnerState::Running);
+        QTest::qWait(6000);
+        QCOMPARE(r.st("adsb"), OwnerState::Running);
+        QVERIFY(r.ctl.isWaiting(QStringLiteral("aprs")));
+        r.ctl.setAlternateSeconds(5);   // on again: turns
+        QTRY_COMPARE_WITH_TIMEOUT(r.st("aprs"), OwnerState::Running, 8000);
+    }
+
     void alternatesBetweenSelectedSources()
     {
         Rig r(1);

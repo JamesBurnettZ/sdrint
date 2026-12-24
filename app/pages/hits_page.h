@@ -36,7 +36,6 @@ public:
 signals:
     void openSignal(double hz, sdrint::radio::Mode mode);
     void openService(const QString& source);
-    void openRadioSettings();
 
 private:
     void startStop();
