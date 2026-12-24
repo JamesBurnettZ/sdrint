@@ -23,7 +23,9 @@ class QToolButton;
 namespace sdrint::ui {
 
 class AppContext;
+class ContactDialog;
 class MapPage;
+class TunerPage;
 class TunerAudio;
 
 class MainWindow : public QMainWindow {
@@ -61,6 +63,8 @@ private:
     QHash<QString, QWidget*> m_pages;
     MapPage* m_mapPage = nullptr;
     QWidget* m_settings = nullptr;
+    TunerPage* m_tuner = nullptr;
+    ContactDialog* m_contact = nullptr;
     TunerAudio* m_audio;
     QFrame* m_alert;
     QLabel *m_alertTitle, *m_alertText;

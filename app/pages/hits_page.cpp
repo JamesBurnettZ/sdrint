@@ -53,29 +53,11 @@ HitsPage::HitsPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
     v->setContentsMargins(14, 12, 14, 8);
     v->setSpacing(8);
 
-    // ---- one frequency
+    // (one frequency is typed in on the Tuner tab)
     auto* top = new QHBoxLayout;
     top->setSpacing(8);
-    m_freq = new QLineEdit(this);
-    m_freq->setPlaceholderText(tr("Frequency in MHz, e.g. 460.450"));
-    m_freq->setClearButtonEnabled(true);
-    m_freq->setMinimumWidth(190);
-    m_freq->setMaximumWidth(340);
-    QFont big = m_freq->font();
-    big.setPointSizeF(big.pointSizeF() * 1.15);
-    m_freq->setFont(big);
-    m_mode = new QComboBox(this);
-    m_mode->addItem(tr("Automatic"), -1);
-    for (radio::Mode m : {radio::Mode::Nfm, radio::Mode::Wfm, radio::Mode::Am})
-        m_mode->addItem(radio::modeLabel(m), int(m));
-    m_mode->setToolTip(tr("How it is heard. What it is gets detected either way."));
-    auto* open = new QPushButton(tr("Open"), this);
-    open->setProperty("role", QStringLiteral("primary"));
     auto* dongles = new QPushButton(tr("Dongles…"), this);
     dongles->setToolTip(tr("Gain, frequency correction, squelch"));
-    top->addWidget(m_freq);
-    top->addWidget(m_mode);
-    top->addWidget(open);
     top->addStretch();
     top->addWidget(dongles);
     v->addLayout(top);
@@ -217,8 +199,6 @@ HitsPage::HitsPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
     v->addWidget(split, 1);
 
     // ---- what it does
-    connect(open, &QPushButton::clicked, this, &HitsPage::openTyped);
-    connect(m_freq, &QLineEdit::returnPressed, this, &HitsPage::openTyped);
     connect(dongles, &QPushButton::clicked, this, &HitsPage::openRadioSettings);
     connect(m_band, &QComboBox::activated, this, [this](int i) {
         if (i > 0)
@@ -277,18 +257,6 @@ void HitsPage::message(const QString& text, bool bad)
 {
     m_status->setText(text);
     m_status->setStyleSheet(bad ? QStringLiteral("color: %1").arg(theme().bad.name()) : QString());
-}
-
-void HitsPage::openTyped()
-{
-    const double hz = radio::parseFrequency(m_freq->text());
-    if (hz <= 0) {
-        message(tr("Enter a frequency from 24 to 1766 MHz."), true);
-        return;
-    }
-    const int m = m_mode->currentData().toInt();
-    emit openSignal(hz, m < 0 ? radio::guessMode(hz) : radio::Mode(m));
-    m_freq->clear();
 }
 
 void HitsPage::startStop()

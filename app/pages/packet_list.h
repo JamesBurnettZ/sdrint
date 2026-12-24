@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 SDRInt contributors
 //
-// The lower half of the Contacts tab: every decoded packet, call and message
+// The lower half of the Data tab: every decoded packet, call and message
 // as it arrives (and the stored history), of everybody or of one contact, with
 // pause, clear, export (CSV / JSON Lines) and a detail dialog per row. What the
-// contacts above it are filtered by applies here too.
+// Data tab is searched for applies here too.
 #pragma once
 
 #include "core/event.h"

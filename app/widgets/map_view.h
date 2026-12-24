@@ -104,6 +104,7 @@ public:
 signals:
     void changed();
     void airportsChanged();
+    void windowChanged(int minutes);   // the time window, shared with the Contacts and the packets
 
 private:
     explicit MapModel(AppContext* ctx);

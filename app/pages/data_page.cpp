@@ -4,17 +4,21 @@
 
 #include "app_context.h"
 #include "helpers.h"
+#include "pages/packet_list.h"
 #include "pages/service_tab.h"
 #include "theme.h"
 #include "widgets/dongle_picker.h"
 #include "widgets/spectrum_view.h"
+#include "widgets/window_combo.h"
 
 #include <QFrame>
 #include <QGridLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QSplitter>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -45,6 +49,30 @@ QIcon openIcon(const QColor& c)
     p.drawLine(QPointF(8.5, 9.5), QPointF(14.5, 3.5));
     p.drawLine(QPointF(10.5, 3.5), QPointF(14.5, 3.5));
     p.drawLine(QPointF(14.5, 3.5), QPointF(14.5, 7.5));
+    p.end();
+    return QIcon(pm);
+}
+
+// Start (a triangle) and Stop (a square), in the colour of the button's text.
+QIcon startStopIcon(bool stop, const QColor& c)
+{
+    QPixmap pm(32, 32);
+    pm.setDevicePixelRatio(2);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    p.setBrush(c);
+    if (stop) {
+        p.drawRoundedRect(QRectF(3.5, 3.5, 9, 9), 1.2, 1.2);
+    } else {
+        QPainterPath tri;
+        tri.moveTo(4, 2.5);
+        tri.lineTo(13.5, 8);
+        tri.lineTo(4, 13.5);
+        tri.closeSubpath();
+        p.drawPath(tri);
+    }
     p.end();
     return QIcon(pm);
 }
@@ -85,11 +113,12 @@ DataPage::DataPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
         r.name->setToolTip(l.what);
         r.name->setMinimumWidth(90);
         r.state = new QLabel(card);
-        r.state->setMinimumWidth(90);
+        r.state->setFixedWidth(r.state->fontMetrics().horizontalAdvance(QStringLiteral("● 00000 error")));
         r.dongle = new DonglePicker(ctx, card);
         r.dongle->setMinimumContentsLength(14);
         r.start = new QPushButton(card);
-        r.start->setMinimumWidth(80);
+        r.start->setIconSize(QSize(16, 16));
+        r.start->setFixedWidth(44);
         r.spec = new SpectrumView(l.source, card);
         r.spec->setMini(true);
         r.spec->setPeakHold(false);
@@ -125,8 +154,40 @@ DataPage::DataPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
         connect(openBtn, &QToolButton::clicked, this, [this, src] { emit openService(src); });
         m_rows.append(r);
     }
-    v->addWidget(card);
-    v->addStretch(1);
+    // every decoded packet, below the receivers
+    auto* split = new QSplitter(Qt::Vertical, this);
+    split->setChildrenCollapsible(false);
+    split->addWidget(card);
+    auto* bottom = new QWidget(split);
+    auto* bv = new QVBoxLayout(bottom);
+    bv->setContentsMargins(0, 6, 0, 0);
+    bv->setSpacing(6);
+    auto* bar = new QHBoxLayout;
+    m_search = new QLineEdit(bottom);
+    m_search->setPlaceholderText(tr("Search call sign, ICAO, text…"));
+    m_search->setClearButtonEnabled(true);
+    bar->addWidget(m_search, 1);
+    bar->addWidget(mutedLabel(tr("Heard in"), bottom));
+    bar->addWidget(new WindowCombo(ctx, bottom));
+    bv->addLayout(bar);
+    m_packets = new PacketList(ctx, bottom);
+    bv->addWidget(m_packets, 1);
+    split->addWidget(bottom);
+    split->setStretchFactor(0, 0);
+    split->setStretchFactor(1, 1);
+    v->addWidget(split, 1);
+    connect(m_packets, &PacketList::eventActivated, this, &DataPage::eventActivated);
+    connect(m_packets, &PacketList::showOnMap, this, &DataPage::showOnMap);
+    auto* delay = new QTimer(this);   // searched in the database
+    delay->setSingleShot(true);
+    delay->setInterval(300);
+    connect(delay, &QTimer::timeout, this, &DataPage::applyFilter);
+    connect(m_search, &QLineEdit::textChanged, this, [this, delay] {
+        m_packets->setStation({}, {});   // a new search is among all
+        delay->start();
+    });
+    connect(MapModel::of(ctx), &MapModel::windowChanged, this, &DataPage::applyFilter);
+    applyFilter();
 
     Engine* e = ctx->engine();
     connect(e->controller, &MonitorController::changed, this, &DataPage::refresh);
@@ -161,6 +222,19 @@ void DataPage::onRow(const dsp::SpectrumRow& row)
             r.spec->setView(0, 0);
         r.spec->push(row);
     }
+}
+
+void DataPage::applyFilter()
+{
+    PacketList::Filter f;
+    f.text = m_search->text();
+    f.windowMin = m_ctx->settings().mapWindowMin;
+    m_packets->setFilter(f);
+}
+
+void DataPage::showStation(const QString& source, const QString& id, const QString& name)
+{
+    m_packets->setStation(source, id, name);
 }
 
 void DataPage::showEvent(QShowEvent* e)
@@ -223,8 +297,13 @@ void DataPage::refresh()
             r.spec->setTargetHz(r.targetHz);
         r.dongle->refresh(ServiceTab::chosenDevice(m_ctx, r.source), c->isActive(r.source) ? st.deviceId : QString());
         r.spec->setVisible(on);
-        r.start->setText(on ? tr("■ Stop") : tr("▶ Start"));
         setStyleProperty(r.start, "role", on ? QStringLiteral("danger") : QStringLiteral("primary"));
+        const QString key = on ? QStringLiteral("stop") : QStringLiteral("start");
+        if (r.start->property("shows").toString() != key + t.bad.name() + t.accentText.name()) {
+            r.start->setProperty("shows", key + t.bad.name() + t.accentText.name());
+            r.start->setIcon(startStopIcon(on, on ? t.bad : t.accentText));
+        }
+        r.start->setToolTip(on ? tr("Stop %1").arg(r.title) : tr("Start %1 on the dongle chosen beside it").arg(r.title));
         r.start->setEnabled(on || dongles);
     }
 }

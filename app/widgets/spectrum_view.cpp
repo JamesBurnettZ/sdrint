@@ -292,7 +292,7 @@ QRectF SpectrumView::plotRect() const
     double h = height() - top - bottom;
     if (m_waterfallOn)
         h = std::max(60.0, h * 0.45);
-    return QRectF(left, top, std::max(10.0, width() - left - 8), std::max(10.0, h));
+    return QRectF(left, top, std::max(10.0, width() - left - (m_mini ? 1 : 8)), std::max(10.0, h));
 }
 
 QRectF SpectrumView::waterfallRect() const

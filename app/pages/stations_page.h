@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 SDRInt contributors
 //
-// The Contacts tab. Above: each station / aircraft / node once, with packet
+// The Contacts tab: each station / aircraft / node / sensor once, with packet
 // count and first / last seen, sortable, plus the offline aircraft lookup (FAA
-// registry, worldwide database, learned aircraft). Below: the packets of all of
-// them, or of the one that was clicked. One filter for both.
+// registry, worldwide database, learned aircraft). Double-click: all about it
+// (ContactDialog); the packets themselves are on the Data tab.
 #pragma once
 
 #include "core/event.h"
@@ -24,7 +24,6 @@ namespace sdrint::ui {
 class AppContext;
 class EntityFilterProxy;
 class EntityTableModel;
-class PacketList;
 class SourceChips;
 
 class StationsPage : public QWidget {
@@ -35,13 +34,13 @@ public:
 signals:
     void showOnMap(const QString& source, const QString& sourceId, double lat, double lon);
     void eventActivated(const sdrint::Event& e);
+    void showDetails(const sdrint::EntityState& e);
+    void showPackets(const QString& source, const QString& sourceId, const QString& name);   // on the Data tab
 
 protected:
     void showEvent(QShowEvent* e) override;
 
 private:
-    void showPackets(const QString& source, const QString& sourceId);
-    void applyFilter();
     void reload();
     void updateCount();
     void lookup();
@@ -55,10 +54,7 @@ private:
     QTableView* m_table;
     SourceChips* m_chips;
     QLineEdit* m_text;
-    QComboBox* m_window;
     QCheckBox* m_position;
-    PacketList* m_packets;
-    QTimer* m_textDelay;
     QLabel* m_count;
     QTimer* m_refresh;
     QTimer* m_soon;

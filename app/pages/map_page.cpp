@@ -7,6 +7,7 @@
 #include "map/coords.h"
 #include "theme.h"
 #include "widgets/map_view.h"
+#include "widgets/window_combo.h"
 
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -108,22 +109,7 @@ MapPage::MapPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ctx)
     }
 
     // time window
-    auto* window = new QComboBox(bar);
-    window->setFocusPolicy(Qt::NoFocus);
-    window->setToolTip(tr("Show what was heard in this time"));
-    const QList<QPair<int, QString>> windows{{1, tr("1 min")}, {5, tr("5 min")},   {15, tr("15 min")}, {60, tr("1 h")},
-                                             {360, tr("6 h")}, {1440, tr("24 h")}, {0, tr("All")}};
-    for (const auto& [min, label] : windows)
-        window->addItem(label, min);
-    int idx = window->findData(ctx->settings().mapWindowMin);
-    if (idx < 0) {
-        window->addItem(tr("%1 min").arg(ctx->settings().mapWindowMin), ctx->settings().mapWindowMin);
-        idx = window->count() - 1;
-    }
-    window->setCurrentIndex(idx);
-    // activated: picking the same time again also brings back a cleared map
-    connect(window, &QComboBox::activated, this, [model, window](int i) { model->setWindowMinutes(window->itemData(i).toInt()); });
-    h->addWidget(window);
+    h->addWidget(new WindowCombo(ctx, bar));
 
     // layers
     QMenu* layerMenu = menuButton(tr("Layers"), bar, h);

@@ -10,6 +10,8 @@
 #include "core/version.h"
 #include "helpers.h"
 #include "pages/data_page.h"
+#include "pages/tuner_page.h"
+#include "widgets/contact_dialog.h"
 #include "pages/hits_page.h"
 #include "pages/map_page.h"
 #include "pages/scanlist_page.h"
@@ -105,16 +107,36 @@ MainWindow::MainWindow(AppContext* ctx, QWidget* parent) : QMainWindow(parent), 
     connect(hits, &HitsPage::openService, this, &MainWindow::openService);
     connect(hits, &HitsPage::openRadioSettings, this, &MainWindow::openRadioSettings);
     addFixed(QStringLiteral("sweep"), tr("Sweep"), hits);
-    auto* stations = new StationsPage(ctx, this);
-    connect(stations, &StationsPage::showOnMap, this, &MainWindow::showOnMap);
-    connect(stations, &StationsPage::eventActivated, this, &MainWindow::showEventDetail);
-    addFixed(QStringLiteral("contacts"), tr("Contacts"), stations);
+    m_tuner = new TunerPage(ctx, this);
+    connect(m_tuner, &TunerPage::openSignal, this, &MainWindow::openSignal);
+    connect(m_tuner, &TunerPage::openCodecs, this, [this] {
+        openSettings();
+        static_cast<SettingsPage*>(m_settings)->showCodecs();
+    });
+    addFixed(QStringLiteral("tuner"), tr("Tuner"), m_tuner);
+    auto* data = new DataPage(ctx, this);
+    connect(data, &DataPage::openService, this, &MainWindow::openService);
+    connect(data, &DataPage::eventActivated, this, &MainWindow::showEventDetail);
+    connect(data, &DataPage::showOnMap, this, &MainWindow::showOnMap);
+    addFixed(QStringLiteral("data"), tr("Data"), data);
     auto* scan = new ScanlistPage(ctx, this);
     connect(scan, &ScanlistPage::openSignal, this, &MainWindow::openSignal);
     addFixed(QStringLiteral("scanlist"), tr("Scanlist"), scan);
-    auto* data = new DataPage(ctx, this);
-    connect(data, &DataPage::openService, this, &MainWindow::openService);
-    addFixed(QStringLiteral("data"), tr("Data"), data);
+    auto* stations = new StationsPage(ctx, this);
+    connect(stations, &StationsPage::showOnMap, this, &MainWindow::showOnMap);
+    connect(stations, &StationsPage::eventActivated, this, &MainWindow::showEventDetail);
+    connect(stations, &StationsPage::showDetails, this, [this](const EntityState& e) {
+        if (!m_contact) {   // one window for all of them
+            m_contact = new ContactDialog(m_ctx, this);
+            connect(m_contact, &ContactDialog::showOnMap, this, &MainWindow::showOnMap);
+        }
+        m_contact->showContact(e);
+    });
+    connect(stations, &StationsPage::showPackets, this, [this, data](const QString& source, const QString& id, const QString& name) {
+        data->showStation(source, id, name);
+        openPage(QStringLiteral("data"));
+    });
+    addFixed(QStringLiteral("contacts"), tr("Contacts"), stations);
     connect(m_tabs, &QTabWidget::tabCloseRequested, this, &MainWindow::closeTab);
     connect(m_tabs, &QTabWidget::currentChanged, this, &MainWindow::currentChanged);
 
@@ -291,6 +313,9 @@ void MainWindow::currentChanged(int i)
     if (auto* sig = qobject_cast<SignalTab*>(m_tabs->widget(i))) {
         m_ctx->engine()->radio->focus(sig->id());
         m_audio->clear();
+    } else if (m_tabs->widget(i) == m_tuner && m_tuner->id()) {
+        m_ctx->engine()->radio->focus(m_tuner->id());
+        m_audio->clear();
     }
     updateStatus();
 }
@@ -371,7 +396,7 @@ void MainWindow::buildMenus()
     receivers->addAction(tr("&Dongles…"), this, &MainWindow::openRadioSettings);
 
     QMenu* view = menuBar()->addMenu(tr("&View"));
-    const std::pair<QString, QString> pages[] = {{QStringLiteral("sweep"), tr("&Sweep")}, {QStringLiteral("contacts"), tr("&Contacts")}, {QStringLiteral("scanlist"), tr("Sc&anlist")}, {QStringLiteral("data"), tr("&Data")}};
+    const std::pair<QString, QString> pages[] = {{QStringLiteral("sweep"), tr("&Sweep")}, {QStringLiteral("tuner"), tr("&Tuner")}, {QStringLiteral("data"), tr("&Data")}, {QStringLiteral("scanlist"), tr("Sc&anlist")}, {QStringLiteral("contacts"), tr("&Contacts")}};
     int key = Qt::Key_1;
     for (const auto& [id, title] : pages) {
         QAction* a = view->addAction(title, this, [this, p = id] { openPage(p); });

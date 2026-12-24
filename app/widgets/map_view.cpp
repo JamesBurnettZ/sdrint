@@ -750,6 +750,7 @@ void MapModel::setWindowMinutes(int min)
     m_ctx->settings().mapWindowMin = std::max(0, min);
     saveSettings();
     reload();
+    emit windowChanged(m_ctx->settings().mapWindowMin);
 }
 
 void MapModel::clear()
