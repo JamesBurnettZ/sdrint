@@ -75,19 +75,19 @@ void ScanBar::paintEvent(QPaintEvent*)
     // the channels looked at now: a light band, sweeping over them while the scan stays on one step
     if (on && !m_view.stepNow.isEmpty()) {
         QColor band = t.accent;
-        band.setAlpha(45);
+        band.setAlpha(16);
         for (const int i : std::as_const(m_view.stepNow))
             g.fillRect(QRectF(p.left() + i * w, p.top(), std::max(w, 1.0), p.height()), band);
         const int lo = m_view.stepNow.first(), hi = m_view.stepNow.last();
         const double span = (hi - lo + 1) * w, x0 = p.left() + lo * w;
-        const double x = x0 + std::fmod(m_phase * span / 12.0, std::max(span, 1.0));
-        QLinearGradient sweep(x - 24, 0, x, 0);
+        const double x = x0 + std::fmod(m_phase * span / 30.0, std::max(span, 1.0));
+        QLinearGradient sweep(x - 40, 0, x, 0);
         QColor c = t.accent;
         c.setAlpha(0);
         sweep.setColorAt(0, c);
-        c.setAlpha(130);
+        c.setAlpha(55);
         sweep.setColorAt(1, c);
-        g.fillRect(QRectF(std::max(x0, x - 24), p.top(), std::min(24.0, x - x0), p.height()), sweep);
+        g.fillRect(QRectF(std::max(x0, x - 40), p.top(), std::min(40.0, x - x0), p.height()), sweep);
     }
     // the bars
     int stoppedAt = -1;
