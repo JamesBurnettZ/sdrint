@@ -2,6 +2,8 @@
 // Copyright (C) 2026 SDRInt contributors
 #include "collectors/radio_collectors.h"
 
+#include "decode/meaning.h"
+
 #include <QJsonObject>
 #include <QRegularExpression>
 
@@ -90,6 +92,61 @@ void MeshcoreCollector::onPacket(const lora::LoraPacket& p)
     // the same advert arrives again through every repeater that floods it
     if (seenRecently(m_recent, e.sourceId + QString::number(adv->timestamp), now, 60000))
         return;
+    emitEvent(e);
+}
+
+// --------------------------------------------------------------- 433 MHz
+
+IsmCollector::IsmCollector(QObject* parent) : RadioCollector(kSourceIsm, QStringLiteral("433 MHz"), parent) {}
+
+double IsmCollector::centerHz() const
+{
+    const QList<double> f = frequencies();
+    return (f.isEmpty() ? 433.92e6 : f.first()) + kOffsetHz;
+}
+
+void IsmCollector::configureChain(double rate, double center)
+{
+    m_freqHz = m_freqs.isEmpty() ? 433.92e6 : m_freqs.first();
+    m_nco.reset();
+    m_nco.setFrequency(center - m_freqHz, rate);   // the channel to 0 Hz
+    const int decim = std::max(1, int(std::lround(rate / kDecodeRate)));
+    m_decim.configure(dsp::designLowpass(8 * decim + 1, 0.4 * rate / decim, rate), decim);
+    m_rtl = std::make_unique<decode::Rtl433>();
+    m_rtl->configure(rate / decim, m_freqHz, [this](const QString& model, const QString& text) { onReport(model, text); });
+}
+
+void IsmCollector::processBlock(const dsp::cf* x, size_t n)
+{
+    if (!m_rtl)
+        return;
+    m_mixed.resize(n);
+    m_nco.mix(x, m_mixed.data(), n);
+    m_low.resize(n / size_t(std::max(1, m_decim.decimation())) + 2);
+    const size_t m = m_decim.process(m_mixed.data(), n, m_low.data());
+    m_rtl->process(m_low.data(), m);
+}
+
+void IsmCollector::onReport(const QString& model, const QString& text)
+{
+    const decode::Meaning mean = decode::meaning(model, text);
+    if (mean.kind.isEmpty())
+        return;
+    const qint64 now = sampleTimeMs();
+    noteDetected();
+    // most sensors send each reading several times in a row
+    if (seenRecently(m_recent, model + text, now, 10000))
+        return;
+    Event e;
+    e.tsMs = now;
+    e.source = kSourceIsm;
+    e.freqMhz = m_freqHz / 1e6;
+    static const QRegularExpression id(QStringLiteral("\\bid=(\\S+)"));
+    const auto m = id.match(text);
+    e.sourceId = m.hasMatch() ? QStringLiteral("%1 %2").arg(model, m.captured(1)) : model;
+    e.name = e.sourceId;
+    e.summary = mean.text;
+    e.payload = {{QStringLiteral("protocol"), model}, {QStringLiteral("kind"), mean.kind}, {QStringLiteral("text"), text}};
     emitEvent(e);
 }
 

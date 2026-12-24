@@ -9,13 +9,14 @@ namespace sdrint {
 
 const QStringList& allSourceIds()
 {
-    static const QStringList s{kSourceAprs, kSourceAdsb, kSourceMesh, kSourceMeshcore};
+    static const QStringList s{kSourceAprs, kSourceAdsb, kSourceMesh, kSourceMeshcore, kSourceIsm};
     return s;
 }
 
 const QStringList& eventSourceIds()
 {
-    static const QStringList s = allSourceIds() + QStringList{kSourceRadio};
+    // in the order of EventFilter's bits
+    static const QStringList s{kSourceAprs, kSourceAdsb, kSourceMesh, kSourceMeshcore, kSourceRadio, kSourceIsm};
     return s;
 }
 

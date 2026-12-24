@@ -180,7 +180,7 @@ ServiceTab::ServiceTab(AppContext* ctx, const QString& source, QWidget* parent) 
     wv->addWidget(filter);
     wv->addWidget(who);
     connect(filter, &QLineEdit::textChanged, m_proxy, &EntityFilterProxy::setText);
-    views->addTab(whoBox, source == kSourceAdsb ? tr("Aircraft") : source == kSourceAprs ? tr("Stations") : tr("Nodes"));
+    views->addTab(whoBox, source == kSourceAdsb ? tr("Aircraft") : source == kSourceAprs ? tr("Stations") : source == kSourceIsm ? tr("Sensors") : tr("Nodes"));
     if (source == kSourceAprs || source == kSourceMesh)
         views->addTab(messages, tr("Messages"));
     else

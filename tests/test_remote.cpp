@@ -2,6 +2,8 @@
 // Copyright (C) 2026 SDRInt contributors
 //
 // remote-sdr and sdrint's side of it, over the loopback network.
+#include "collectors/monitor_controller.h"
+#include "device/device_arbiter.h"
 #include "device/remote_backend.h"
 #include "device/remote_server.h"
 #include "fake_backend.h"
@@ -11,6 +13,24 @@
 
 using namespace sdrint::device;
 using sdrint::test::FakeBackend;
+
+namespace {
+class Receiver : public sdrint::Collector {
+public:
+    Receiver(QString n, QString s) : m_name(std::move(n)), m_src(std::move(s)) {}
+    QString name() const override { return m_name; }
+    QString source() const override { return m_src; }
+    TuneConfig tuneConfig() const override { return {}; }
+    double displayCenterHz() const override { return 0; }
+    double sampleRate() const override { return 240000; }
+    void setSpectrumOptions(int, int) override {}
+    void onSamples(const uint8_t*, size_t n) override { bytes += n; }
+    std::atomic<quint64> bytes{0};
+
+private:
+    QString m_name, m_src;
+};
+} // namespace
 
 class TestRemote : public QObject {
     Q_OBJECT
@@ -76,6 +96,43 @@ private slots:
         h.reset();
         QTRY_VERIFY(!dongles.isOpen(1));
         QVERIFY(b.enumerate().at(1).openable);   // at once, although the last list says it is in use
+    }
+
+    // Two receivers on one remote dongle take turns on it, as on a local one
+    // (APRS and 433 MHz on the Data tab).
+    void receiversTakeTurns()
+    {
+        FakeBackend dongles(1);
+        auto server = serve(&dongles);
+        QVERIFY(server);
+        RemoteBackend b;
+        b.setRemotes({{at(*server), QString()}});
+        QTRY_COMPARE(b.enumerate().size(), 1);
+        DeviceArbiter arb(&b);
+        sdrint::MonitorController ctl(&arb);
+        ctl.setRetryEnabled(false);
+        Receiver aprs(QStringLiteral("APRS"), QStringLiteral("aprs")), ism(QStringLiteral("433 MHz"), QStringLiteral("ism"));
+        ctl.addCollector(&aprs, std::shared_ptr<SampleSink>(&aprs, [](SampleSink*) {}));
+        ctl.addCollector(&ism, std::shared_ptr<SampleSink>(&ism, [](SampleSink*) {}));
+        ctl.setDevices(b.enumerate());
+        ctl.setAlternateIntervalMsForTest(700);
+        auto state = [&](const QString& s) { return ctl.status(s).state; };
+        ctl.start(QStringLiteral("aprs"));
+        QTRY_COMPARE(state(QStringLiteral("aprs")), OwnerState::Running);
+        ctl.start(QStringLiteral("ism"));
+        for (int turn = 0; turn < 3; ++turn) {   // back and forth, each time with samples
+            for (Receiver* r : {&ism, &aprs}) {
+                const quint64 before = r->bytes.load();
+                QTRY_COMPARE_WITH_TIMEOUT(state(r->source()), OwnerState::Running, 5000);
+                QTRY_VERIFY_WITH_TIMEOUT(r->bytes.load() > before, 3000);
+                QVERIFY(ctl.isSelected(QStringLiteral("aprs")) && ctl.isSelected(QStringLiteral("ism")));
+                QVERIFY2(ctl.status(r->source()).message.isEmpty() || state(r->source()) != OwnerState::Error,
+                         qPrintable(ctl.status(r->source()).message));
+            }
+        }
+        ctl.stopAll();
+        QTRY_VERIFY(ctl.activeSources().isEmpty());
+        arb.waitIdle(3000);
     }
 
     void wrongPassword()

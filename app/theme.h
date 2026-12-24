@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 SDRInt contributors
 //
-// The two themes, Dark and Light, and "System", which picks one of them from
-// the operating system's appearance setting and follows it when it changes.
+// The themes, Dark, Black (dark on pure black) and Light, and "System", which
+// picks Dark or Light from the operating system's appearance setting and
+// follows it when it changes.
 // Every platform uses the Fusion style with sdrint's own palettes, so the
 // application looks the same on Linux, Windows and macOS.
 //
@@ -16,9 +17,9 @@
 
 namespace sdrint::ui {
 
-enum class ThemeMode { System, Dark, Light };
+enum class ThemeMode { System, Dark, Light, Black };
 
-QString themeModeName(ThemeMode m);             // "system", "dark", "light"
+QString themeModeName(ThemeMode m);             // "system", "dark", "light", "black"
 ThemeMode themeModeFromName(const QString& s);  // unknown -> System
 
 struct ThemeColors {

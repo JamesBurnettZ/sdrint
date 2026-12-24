@@ -41,6 +41,39 @@ QList<Event> runOffline(RadioCollector& c, const std::vector<dsp::cf>& x, double
 class TestDecoders : public QObject {
     Q_OBJECT
 private slots:
+    // A weather sensor on 433.92 MHz, as the dongle sends it: tuned 300 kHz
+    // above it, at 1.024 MS/s, through the receiver the Data tab starts.
+    void ismSensor()
+    {
+        IsmCollector c;
+        const double rate = c.streamRate();
+        std::vector<float> key(size_t(rate / 2), 0.f);
+        auto put = [&](int us, float v) { key.insert(key.end(), size_t(us * rate / 1e6), v); };
+        for (int n = 0; n < 12; ++n) {   // Nexus: ID 5A, battery good, channel 1, 21.5 C, 45 %
+            for (int i = 35; i >= 0; --i) {
+                put(500, 1);
+                put((0x5A80D7F2DULL >> i) & 1 ? 2000 : 1000, 0);
+            }
+            put(500, 1);
+            put(4000, 0);
+        }
+        key.insert(key.end(), size_t(rate / 2), 0.f);
+        const double offset = 433.92e6 + 20000 - c.centerHz();   // sensors are off frequency
+        std::vector<dsp::cf> x(key.size());
+        for (size_t i = 0; i < x.size(); ++i) {
+            const double ph = 2 * M_PI * offset * double(i) / rate;
+            x[i] = dsp::cf(0.3f * key[i] * float(std::cos(ph)), 0.3f * key[i] * float(std::sin(ph)));
+        }
+        addNoise(x, 0.01f);
+        const QList<Event> events = runOffline(c, x, rate);
+        QCOMPARE(events.size(), 1);   // sent 12 times, reported once
+        const Event& e = events.first();
+        QCOMPARE(e.source, kSourceIsm);
+        QVERIFY2(e.sourceId.startsWith(QLatin1String("Nexus")), qPrintable(e.sourceId));
+        QVERIFY2(e.summary.contains(QLatin1String("temperature_C=21.5")) && e.summary.contains(QLatin1String("humidity=45")), qPrintable(e.summary));
+        QCOMPARE(e.freqMhz, 433.92);
+    }
+
     void meshcoreAdvertParses()
     {
         QByteArray key(32, '\0');

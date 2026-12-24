@@ -459,6 +459,7 @@ SettingsPage::SettingsPage(AppContext* ctx, QWidget* parent) : QWidget(parent), 
         u.theme = new QComboBox(card);
         u.theme->addItem(tr("System (follow the operating system)"), themeModeName(ThemeMode::System));
         u.theme->addItem(tr("Dark"), themeModeName(ThemeMode::Dark));
+        u.theme->addItem(tr("Black"), themeModeName(ThemeMode::Black));
         u.theme->addItem(tr("Light"), themeModeName(ThemeMode::Light));
         form->addRow(tr("Theme"), u.theme);
         // the theme applies at once, without Apply

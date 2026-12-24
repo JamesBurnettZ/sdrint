@@ -50,7 +50,7 @@ bool AppSettings::isMeshcoreBandwidth(double hz)
 
 const QStringList& AppSettings::radioSources()
 {
-    static const QStringList s{kSourceMeshcore};
+    static const QStringList s{kSourceMeshcore, kSourceIsm};
     return s;
 }
 
@@ -60,6 +60,9 @@ AppSettings::Radio AppSettings::defaultRadio(const QString& source)
     if (source == kSourceMeshcore) {
         r.freqsHz = {910.525e6};   // US/Canada recommended preset
         r.icon = {QStringLiteral("#3fd2ff"), 1.3};
+    } else if (source == kSourceIsm) {
+        r.freqsHz = {433.92e6};
+        r.icon = {QStringLiteral("#f0a030"), 1.0};
     }
     return r;
 }

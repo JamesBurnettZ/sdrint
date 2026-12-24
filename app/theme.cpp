@@ -18,6 +18,7 @@ QString themeModeName(ThemeMode m)
     switch (m) {
     case ThemeMode::Dark: return QStringLiteral("dark");
     case ThemeMode::Light: return QStringLiteral("light");
+    case ThemeMode::Black: return QStringLiteral("black");
     case ThemeMode::System: break;
     }
     return QStringLiteral("system");
@@ -29,6 +30,8 @@ ThemeMode themeModeFromName(const QString& s)
         return ThemeMode::Dark;
     if (s.compare(QLatin1String("light"), Qt::CaseInsensitive) == 0)
         return ThemeMode::Light;
+    if (s.compare(QLatin1String("black"), Qt::CaseInsensitive) == 0)
+        return ThemeMode::Black;
     return ThemeMode::System;
 }
 
@@ -44,6 +47,8 @@ QColor ThemeColors::source(const QString& id) const
         return meshcore;
     if (id == kSourceRadio)
         return tuner;
+    if (id == kSourceIsm)
+        return QColor(0xf0, 0xa0, 0x30);
     return accent;
 }
 
@@ -90,6 +95,31 @@ ThemeColors darkColors()
     c.mapLabel = QColor(0xb8, 0xc6, 0xd6);
     c.mapTown = QColor(0x8a, 0x9c, 0xb0);
     c.mapHalo = QColor(0x07, 0x0c, 0x13, 200);
+    return c;
+}
+
+// Dark on pure black, with neutral greys: the same accents.
+ThemeColors blackColors()
+{
+    ThemeColors c = darkColors();
+    c.window = QColor(0x00, 0x00, 0x00);
+    c.panel = QColor(0x0a, 0x0a, 0x0a);
+    c.panel2 = QColor(0x14, 0x14, 0x14);
+    c.border = QColor(0x2c, 0x2c, 0x2c);
+    c.text = QColor(0xe8, 0xe8, 0xe8);
+    c.muted = QColor(0x8e, 0x8e, 0x8e);
+    c.plotBg = QColor(0x00, 0x00, 0x00);
+    c.grid = QColor(0x1e, 0x1e, 0x1e);
+    c.gridText = c.muted;
+    c.average = QColor(0xe8, 0xe8, 0xe8, 90);
+    c.mapWater = QColor(0x00, 0x00, 0x00);
+    c.mapLand = QColor(0x0e, 0x0e, 0x0e);
+    c.mapLake = QColor(0x05, 0x05, 0x05);
+    c.mapBorder = QColor(0x60, 0x60, 0x60);
+    c.mapState = QColor(0x30, 0x30, 0x30);
+    c.mapLabel = QColor(0xc0, 0xc0, 0xc0);
+    c.mapTown = QColor(0x90, 0x90, 0x90);
+    c.mapHalo = QColor(0x00, 0x00, 0x00, 200);
     return c;
 }
 
@@ -253,12 +283,12 @@ void ThemeManager::apply()
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     // Lets the OS draw matching window frames and title bars (Windows,
     // macOS). Unknown = follow the OS again.
-    QGuiApplication::styleHints()->setColorScheme(m_mode == ThemeMode::Dark    ? Qt::ColorScheme::Dark
+    QGuiApplication::styleHints()->setColorScheme(m_mode == ThemeMode::Dark || m_mode == ThemeMode::Black ? Qt::ColorScheme::Dark
                                                   : m_mode == ThemeMode::Light ? Qt::ColorScheme::Light
                                                                                : Qt::ColorScheme::Unknown);
 #endif
     const bool dark = m_mode == ThemeMode::Dark || (m_mode == ThemeMode::System && systemIsDark());
-    m_colors = dark ? darkColors() : lightColors();
+    m_colors = m_mode == ThemeMode::Black ? blackColors() : dark ? darkColors() : lightColors();
     QApplication::setPalette(paletteFor(m_colors));
     qApp->setStyleSheet(styleSheetFor(m_colors));
     emit changed();

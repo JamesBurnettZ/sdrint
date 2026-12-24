@@ -20,6 +20,7 @@ inline const QString kSourceAprs = QStringLiteral("aprs");
 inline const QString kSourceAdsb = QStringLiteral("adsb");
 inline const QString kSourceMesh = QStringLiteral("mesh");  // Meshtastic LoRa packets
 inline const QString kSourceMeshcore = QStringLiteral("meshcore"); // MeshCore LoRa node adverts
+inline const QString kSourceIsm = QStringLiteral("ism");    // sensors and remotes on 433.92 MHz
 
 inline const QString kSourceRadio = QStringLiteral("radio"); // calls, messages and positions heard on signal tabs
 
@@ -72,7 +73,7 @@ struct EntityState {
 
 // Filter used by the Live Feed (both the SQL query and live incoming rows).
 struct EventFilter {
-    enum Sources { Aprs = 1, Adsb = 2, Both = 3, Mesh = 4, Meshcore = 8, Radio = 16, All = 31 };
+    enum Sources { Aprs = 1, Adsb = 2, Both = 3, Mesh = 4, Meshcore = 8, Radio = 16, Ism = 32, All = 63 };
     int sources = All;
     QString text;             // case-insensitive match on source_id or summary
     qint64 windowMs = 0;      // 0 = all time, else only events newer than now - windowMs

@@ -99,7 +99,7 @@ MapPage::MapPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ctx)
 
     // receivers
     QMenu* show = menuButton(tr("Show"), bar, h);
-    for (const QString& src : {QString(kSourceAprs), QString(kSourceAdsb), QString(kSourceMesh), QString(kSourceMeshcore), QString(kSourceRadio),
+    for (const QString& src : {QString(kSourceAprs), QString(kSourceAdsb), QString(kSourceMesh), QString(kSourceMeshcore), QString(kSourceIsm), QString(kSourceRadio),
                                QStringLiteral("pins")}) {
         QCheckBox* b = menuCheck(src == QLatin1String("pins") ? tr("Pins") : sourceName(src), tr("Show or hide on the map"), show);
         b->setProperty("mapSource", src);

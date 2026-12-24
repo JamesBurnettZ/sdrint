@@ -45,7 +45,7 @@ you look at). On the left are the tabs:
 | **Sweep** | The sweep and the list of everything found or typed in. Double-click a hit to open it. *Mark all as known* makes later finds stand out as new; *Learn my noise* ignores what the dongle itself produces. |
 | **Contacts** | Above, each station, aircraft, node or radio once; below, every decoded packet, call and message. Click a contact to see only its packets, and *Show all* to go back. One search and filter for both. Export to CSV or JSON Lines. Includes the offline aircraft lookup. |
 | **Scanlist** | Your own list of frequencies and ranges, and a scan that goes over it and stops where somebody talks (below). |
-| **Data** | Start / Stop for APRS, ADS-B, MeshCore, Meshtastic and the 433 MHz sensors, each with the dongle to use and a small live spectrum. |
+| **Data** | Start / Stop for APRS, ADS-B, MeshCore, Meshtastic and the 433 MHz sensors, each with the dongle to use, its packet count and a small live spectrum. Receivers on the same dongle take turns, on this computer or through remote-sdr. |
 | *a tab per signal* | Spectrum and waterfall (click to tune, Ctrl+click for a new tab, wheel to zoom where the mouse is), sound, recording, and the views that suit the signal: calls, talkgroups and radios for voice systems, messages, sensors, or the list of transmissions. |
 
 The mouse works the same way in the spectrum of the APRS, Meshtastic and MeshCore
@@ -339,7 +339,7 @@ after the latest tag (`1.2.3+5.gabc1234`); before the first tag they are
 | `--tune <list>` | open these frequencies in MHz, e.g. `--tune 460.45,460.175` |
 | `--sweep <range>` | sweep this range in MHz, e.g. `--sweep 450-470` |
 | `--page <page>` | open a page at start (`sweep`, `contacts`, `log`, `settings`, `aprs`, `adsb`, `mesh`, `meshcore`) |
-| `--theme <theme>` | `system`, `dark` or `light` for this run |
+| `--theme <theme>` | `system`, `dark`, `black` or `light` for this run |
 | `--make-airports <dir>` | maintainers: convert OurAirports' `airports.csv` and `runways.csv` in `<dir>` to `airports.json`, then copy it to `resources/airports/` |
 
 ## How it is built

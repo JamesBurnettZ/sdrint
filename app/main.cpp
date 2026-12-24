@@ -80,7 +80,7 @@ int main(int argc, char** argv)
                             QStringLiteral("file.png"));
     QCommandLineOption page(QStringLiteral("page"), QStringLiteral("Page to open (sweep, contacts, scanlist, data, settings, aprs, adsb, ...)."),
                             QStringLiteral("page"));
-    QCommandLineOption themeOpt(QStringLiteral("theme"), QStringLiteral("Theme for this run: system, dark or light."),
+    QCommandLineOption themeOpt(QStringLiteral("theme"), QStringLiteral("Theme for this run: system, dark, black or light."),
                                 QStringLiteral("theme"));
     QCommandLineOption airports(QStringLiteral("make-airports"),
                                 QStringLiteral("Convert OurAirports' airports.csv and runways.csv in <dir> to airports.json and exit."),

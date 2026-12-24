@@ -56,6 +56,7 @@ public:
     std::shared_ptr<AdsbCollector> adsb;
     std::shared_ptr<MeshCollector> mesh;
     std::shared_ptr<MeshcoreCollector> meshcore;
+    std::shared_ptr<IsmCollector> ism;
     MonitorController* controller = nullptr;
     DatabaseService* db = nullptr;
     dsp::SpectrumBus* bus = nullptr;

@@ -25,6 +25,8 @@ QString sourceName(const QString& s)
         return QStringLiteral("MeshCore");
     if (s == kSourceRadio)
         return QStringLiteral("Radio");
+    if (s == kSourceIsm)
+        return QStringLiteral("433 MHz");
     return s;
 }
 
