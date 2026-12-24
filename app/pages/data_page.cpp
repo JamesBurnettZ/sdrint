@@ -55,30 +55,6 @@ QIcon openIcon(const QColor& c)
     return QIcon(pm);
 }
 
-// Start (a triangle) and Stop (a square), in the colour of the button's text.
-QIcon startStopIcon(bool stop, const QColor& c)
-{
-    QPixmap pm(32, 32);
-    pm.setDevicePixelRatio(2);
-    pm.fill(Qt::transparent);
-    QPainter p(&pm);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(Qt::NoPen);
-    p.setBrush(c);
-    if (stop) {
-        p.drawRoundedRect(QRectF(3.5, 3.5, 9, 9), 1.2, 1.2);
-    } else {
-        QPainterPath tri;
-        tri.moveTo(4, 2.5);
-        tri.lineTo(13.5, 8);
-        tri.lineTo(4, 13.5);
-        tri.closeSubpath();
-        p.drawPath(tri);
-    }
-    p.end();
-    return QIcon(pm);
-}
-
 } // namespace
 
 DataPage::DataPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ctx)
@@ -121,8 +97,7 @@ DataPage::DataPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
         r.dongle = new DonglePicker(ctx, card);
         r.dongle->setMinimumContentsLength(14);
         r.start = new QPushButton(card);
-        r.start->setIconSize(QSize(16, 16));
-        r.start->setFixedWidth(44);
+
         r.spec = new SpectrumView(l.source, card);
         r.spec->setMini(true);
         r.spec->setPeakHold(false);
@@ -314,13 +289,7 @@ void DataPage::refresh()
             r.spec->setTargetHz(r.targetHz);
         r.dongle->refresh(ServiceTab::chosenDevice(m_ctx, r.source), c->isActive(r.source) ? st.deviceId : QString());
         r.spec->setVisible(on);
-        setStyleProperty(r.start, "role", on ? QStringLiteral("danger") : QStringLiteral("primary"));
-        const QString key = on ? QStringLiteral("stop") : QStringLiteral("start");
-        if (r.start->property("shows").toString() != key + t.bad.name() + t.accentText.name()) {
-            r.start->setProperty("shows", key + t.bad.name() + t.accentText.name());
-            r.start->setIcon(startStopIcon(on, on ? t.bad : t.accentText));
-        }
-        r.start->setToolTip(on ? tr("Stop %1").arg(r.title) : tr("Start %1 on the dongle chosen beside it").arg(r.title));
+        showStartStop(r.start, on, tr("Start %1 on the dongle chosen beside it").arg(r.title), tr("Stop %1").arg(r.title));
         r.start->setEnabled(on || dongles);
     }
 }

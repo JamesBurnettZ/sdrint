@@ -8,11 +8,15 @@
 #include <QtGlobal>
 
 class QLabel;
+class QPushButton;
 class QWidget;
 
 namespace sdrint::ui {
 
 QString sourceName(const QString& sourceId);    // "aprs" -> "APRS"
+// A Start / Stop button as an icon (a triangle, a square), with what it does
+// in its tooltip; the same on every tab.
+void showStartStop(QPushButton* b, bool running, const QString& startTip, const QString& stopTip);
 QString fmtCount(qint64 n);                     // 12345 -> "12.3k"
 QString fmtUptime(qint64 sec);                  // "3 d 4 h", "2 h 5 min", "42 s"
 QString fmtAgo(qint64 tsMs, qint64 nowMs);      // "12 s ago"

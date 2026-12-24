@@ -53,15 +53,6 @@ HitsPage::HitsPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
     v->setContentsMargins(14, 12, 14, 8);
     v->setSpacing(8);
 
-    // (one frequency is typed in on the Tuner tab)
-    auto* top = new QHBoxLayout;
-    top->setSpacing(8);
-    auto* dongles = new QPushButton(tr("Dongles…"), this);
-    dongles->setToolTip(tr("Gain, frequency correction, squelch"));
-    top->addStretch();
-    top->addWidget(dongles);
-    v->addLayout(top);
-
     // ---- sweep
     auto* split = new QSplitter(Qt::Vertical, this);   // the sweep above, the list below
     split->setChildrenCollapsible(false);
@@ -96,6 +87,9 @@ HitsPage::HitsPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
     row->addWidget(m_dongle);
     m_start = new QPushButton(card);
     row->addWidget(m_start);
+    auto* dongles = new QPushButton(tr("Dongles…"), card);
+    dongles->setToolTip(tr("Gain, frequency correction, squelch"));
+    row->addWidget(dongles);
     cv->addLayout(row);
     row = new QHBoxLayout;
     row->setSpacing(8);
@@ -292,8 +286,7 @@ void HitsPage::refresh()
     const bool on = m_radio->sweepWanted();
     m_dongle->refresh(m_radio->chosenScanDevice(), on ? m_radio->sweepScanner() : QString());
     m_verify->refresh();
-    m_start->setText(on ? tr("Stop sweep") : tr("Start sweep"));
-    setStyleProperty(m_start, "role", on ? QStringLiteral("danger") : QStringLiteral("primary"));
+    showStartStop(m_start, on, tr("Start the sweep with the dongle chosen beside it"), tr("Stop the sweep"));
     m_progress->setVisible(on);
     m_view->setVerifying(on, m_radio->sweepChecks(), m_radio->sweepQueue());
     if (on) {
