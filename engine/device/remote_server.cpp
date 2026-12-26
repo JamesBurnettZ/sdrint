@@ -8,6 +8,7 @@
 #include <QThread>
 #include <QWaitCondition>
 #include <algorithm>
+#include <chrono>
 #include <deque>
 
 namespace sdrint::device {
@@ -18,6 +19,15 @@ constexpr int kAnswerMs = 10000;    // a client has to say what it wants within 
 constexpr int kIdleMs = 60000;      // and one that lists the dongles asks again
 constexpr int kWriteMs = 10000;
 constexpr int kMaxClients = 64;
+// A dongle that sends nothing for this long is stuck: reset its USB, as
+// unplugging it would. Less than sdrint's own 5 s, so it is done first.
+constexpr int kStallMs = 4000;
+
+qint64 nowMs()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 QJsonObject yes() { return {{QStringLiteral("ok"), true}}; }
 QJsonObject no(const QString& why) { return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), why}}; }
@@ -277,19 +287,36 @@ void RemoteServer::receiveFrom(net::Connection& c, const QString& peer, const QS
     Outbox out(size_t(cfg.sampleRate) * 2);   // a second
     std::atomic<bool> ended{false};
     std::atomic<quint64> lost{0};
+    std::atomic<qint64> lastSample{nowMs()};
+    std::atomic<bool> stalled{false}, watching{true};
     std::thread writer([&] {
         out.sendTo(c);
         c.abort();
     });
     std::thread reader([&] {
         const int r = handle->readAsync([&](const uint8_t* p, size_t n) {
+            if (n)
+                lastSample.store(nowMs(), std::memory_order_relaxed);
             if (!out.samples(p, n) && lost.fetch_add(n) == 0)
                 say(QStringLiteral("%1: the network is too slow for this many samples, some are lost").arg(peer));
         });
-        if (r < 0)
+        if (r < 0 && !stalled.load())
             say(QStringLiteral("%1: the dongle %2 was disconnected or stopped responding").arg(peer, id));
         ended.store(true);
         c.abort();
+    });
+    std::thread watchdog([&] {
+        while (watching.load() && !ended.load()) {
+            QThread::msleep(250);
+            const qint64 quiet = nowMs() - lastSample.load(std::memory_order_relaxed);
+            if (quiet > kStallMs && watching.load() && !ended.load()) {
+                say(QStringLiteral("%1: the dongle %2 sent no samples for %3 s; resetting its USB connection")
+                        .arg(peer, id).arg(quiet / 1000));
+                stalled.store(true);
+                handle->forceRelease();   // the read ends, and so does this stream
+                break;
+            }
+        }
     });
     c.setReadTimeout(0);
     while (c.receive(&m)) {
@@ -302,6 +329,8 @@ void RemoteServer::receiveFrom(net::Connection& c, const QString& peer, const QS
     c.abort();
     out.close();
     writer.join();
+    watching.store(false);
+    watchdog.join();
     handle->cancel();
     const QDeadlineTimer deadline(3000);
     while (!ended.load() && !deadline.hasExpired())

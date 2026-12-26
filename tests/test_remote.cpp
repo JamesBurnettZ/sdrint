@@ -175,6 +175,42 @@ private slots:
         }
         QTRY_VERIFY_WITH_TIMEOUT(b.enumerate().isEmpty(), 8000);
     }
+
+    // A dongle that stops sending samples (it happens after hours) is reset by
+    // remote-sdr itself: its stream ends, and the next one has samples again.
+    void stuckDongleIsReset()
+    {
+        FakeBackend dongles(1);
+        auto server = serve(&dongles);
+        QVERIFY(server);
+        RemoteBackend b;
+        b.setRemotes({{at(*server), {}}});
+        QTRY_COMPARE(b.enumerate().size(), 1);
+        const QString id = QStringLiteral("remote:%1/fake:0").arg(at(*server));
+        QString error;
+        auto h = b.open(id, &error);
+        QVERIFY2(h, qPrintable(error));
+        QVERIFY(h->configure(TuneConfig(), &error));
+        std::atomic<int> bytes{0}, result{1};
+        std::thread t([&] { result.store(h->readAsync([&](const uint8_t*, size_t n) { bytes.fetch_add(int(n)); })); });
+        QTRY_VERIFY(bytes.load() > 0);
+        dongles.setWedged(0, true);
+        QTRY_COMPARE_WITH_TIMEOUT(dongles.resets(0), 1, 8000);
+        t.join();   // the stream ended
+        QVERIFY(result.load() < 0);
+        h.reset();
+        QTRY_VERIFY(!dongles.isOpen(0));
+
+        QTRY_VERIFY((h = b.open(id, &error)) != nullptr);
+        QVERIFY(h->configure(TuneConfig(), &error));
+        bytes.store(0);
+        std::thread t2([&] { result.store(h->readAsync([&](const uint8_t*, size_t n) { bytes.fetch_add(int(n)); })); });
+        QTRY_VERIFY(bytes.load() > 5000);
+        h->cancel();
+        t2.join();
+        QCOMPARE(result.load(), 0);
+        QCOMPARE(dongles.resets(0), 1);   // a working dongle is left alone
+    }
 };
 
 QTEST_GUILESS_MAIN(TestRemote)

@@ -7,6 +7,9 @@
 #include <QMutex>
 #include <QHash>
 #include <QSet>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 
 struct libusb_context;
 struct rtlsdr_dev;
@@ -18,6 +21,12 @@ namespace sdrint::device {
 // once to check it (tuner, permissions, other programs); other SDR types are
 // listed as unsupported.
 // Receive only: devices are opened for streaming samples, nothing else.
+//
+// A dongle whose stream ended cleanly stays open ("parked") for kParkMs, and
+// the next open of it takes it as it is: receivers that take turns on one
+// dongle retune it instead of closing and opening its USB device every few
+// seconds, which after some hours wedges R820T dongles (tuner I2C errors,
+// then no samples at all).
 class RtlSdrBackend : public DeviceBackend {
 public:
     RtlSdrBackend();
@@ -29,7 +38,10 @@ public:
 
     // called by handles
     void markBusy(const QString& path, bool busy);
-    void closeDevice(::rtlsdr_dev* dev, const QString& path);
+    // a clean stream parks the device; otherwise it is closed
+    void closeDevice(::rtlsdr_dev* dev, const QString& path, bool park = false);
+
+    static constexpr int kParkMs = 10000;
 
     // Advice for an error from libusb_open() / rtlsdr_open().
     static QString openProblem(int libusbError);
@@ -50,7 +62,17 @@ private:
     QHash<QString, QString> m_pathById;
     QHash<QString, Probe> m_probes;       // result of opening it, by USB path
 
+    struct Parked {
+        ::rtlsdr_dev* dev = nullptr;
+        qint64 until = 0;
+    };
+    QHash<QString, Parked> m_parked;   // by USB path; their paths stay in m_busyPaths
+    std::thread m_reaper;              // closes parked devices once their time is up
+    std::condition_variable_any m_reaperWake;
+    bool m_quit = false;
+
     QList<DongleInfo> enumerateLocked();
+    void closeExpiredLocked(bool all);
 };
 
 } // namespace sdrint::device

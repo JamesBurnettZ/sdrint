@@ -111,7 +111,7 @@ public:
         : m_backend(backend), m_dev(dev), m_path(std::move(path))
     {
     }
-    ~RtlSdrHandle() override { m_backend->closeDevice(m_dev, m_path); }
+    ~RtlSdrHandle() override { m_backend->closeDevice(m_dev, m_path, !m_bad.load()); }
 
     bool configure(const TuneConfig& c, QString* error) override
     {
@@ -120,6 +120,7 @@ public:
                 *error = QStringLiteral("%1 failed (%2)").arg(QLatin1String(what)).arg(r);
             return false;
         };
+        m_bad.store(true);   // until it is done: a dongle that fails here is not kept open
         int r = rtlsdr_set_sample_rate(m_dev, c.sampleRate);
         if (r < 0)
             return fail("Setting the sample rate", r);
@@ -151,6 +152,7 @@ public:
         m_bufLen = std::max<uint32_t>(16384, ((c.sampleRate * 2 / (c.sampleRate >= 1500000 ? 50 : 25)) + 511) / 512 * 512);
         if (rtlsdr_reset_buffer(m_dev) < 0)
             return fail("Resetting the USB buffer", -1);
+        m_bad.store(false);
         return true;
     }
 
@@ -161,13 +163,15 @@ public:
             return 0;
         const int r = rtlsdr_read_async(m_dev, &RtlSdrHandle::trampoline, this, 32, m_bufLen);
         m_cb = nullptr;
-        if (m_cancelled.load())
+        if (m_cancelled.load() && !m_bad.load())
             return 0;
+        m_bad.store(true);
         return r < 0 ? r : -1;   // ended without being cancelled: device lost
     }
 
     void forceRelease() override
     {
+        m_bad.store(true);   // stuck: closed afterwards, never parked
         m_cancelled.store(true);
         // librtlsdr keeps its libusb handle private; struct rtlsdr_dev in the
         // vendored librtlsdr.c starts with these two members.
@@ -211,6 +215,7 @@ private:
     uint32_t m_bufLen = 262144;
     const SampleCallback* m_cb = nullptr;
     std::atomic<bool> m_cancelled{false};
+    std::atomic<bool> m_bad{false};   // stalled, lost or not configured: close it
 };
 
 } // namespace
@@ -219,21 +224,56 @@ RtlSdrBackend::RtlSdrBackend()
 {
     if (libusb_init(&m_ctx) != 0)
         m_ctx = nullptr;
+    m_reaper = std::thread([this] {
+        QMutexLocker lock(&m_mutex);
+        while (!m_quit) {
+            m_reaperWake.wait_for(m_mutex, std::chrono::milliseconds(500));
+            closeExpiredLocked(false);
+        }
+    });
 }
 
 RtlSdrBackend::~RtlSdrBackend()
 {
+    {
+        QMutexLocker lock(&m_mutex);
+        m_quit = true;
+        m_reaperWake.notify_all();
+    }
+    m_reaper.join();
+    {
+        QMutexLocker lock(&m_mutex);
+        closeExpiredLocked(true);
+    }
     if (m_ctx)
         libusb_exit(m_ctx);
 }
 
-void RtlSdrBackend::closeDevice(rtlsdr_dev_t* dev, const QString& path)
+void RtlSdrBackend::closeDevice(rtlsdr_dev_t* dev, const QString& path, bool park)
 {
     // close and un-mark atomically, so the 2 s device scan never probes a
     // dongle that is half-closed
     QMutexLocker lock(&m_mutex);
+    if (park && !m_quit) {
+        m_parked.insert(path, Parked{dev, QDateTime::currentMSecsSinceEpoch() + kParkMs});
+        return;   // stays in m_busyPaths
+    }
     rtlsdr_close(dev);
     m_busyPaths.remove(path);
+}
+
+void RtlSdrBackend::closeExpiredLocked(bool all)
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    for (auto it = m_parked.begin(); it != m_parked.end();) {
+        if (all || now >= it->until) {
+            rtlsdr_close(it->dev);
+            m_busyPaths.remove(it.key());
+            it = m_parked.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 void RtlSdrBackend::markBusy(const QString& path, bool busy)
@@ -313,7 +353,7 @@ QList<DongleInfo> RtlSdrBackend::enumerateLocked()
                 info.tuner = c.tuner;
             }
             info.openable = true;
-            info.inUse = true;
+            info.inUse = !m_parked.contains(path);   // a parked one is free to open
         } else {
             libusb_device_handle* h = nullptr;
             const int r = libusb_open(dev, &h);
@@ -419,6 +459,9 @@ std::unique_ptr<DeviceHandle> RtlSdrBackend::open(const QString& id, QString* er
             *error = QStringLiteral("%1: %2").arg(found->displayName(), found->problem);
         return nullptr;
     }
+    const QString parkedPath = m_pathById.value(found->id);
+    if (m_parked.contains(parkedPath))   // still open from the last stream: take it as it is
+        return std::make_unique<RtlSdrHandle>(this, m_parked.take(parkedPath).dev, parkedPath);
     rtlsdr_dev_t* dev = nullptr;
     const int r = rtlsdr_open(&dev, uint32_t(found->index));
     if (r < 0 || !dev) {
