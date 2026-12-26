@@ -259,15 +259,20 @@ bool LoraReceiver::synchronize(double wd, double fUp, double fDown)
     }
     if (!found)
         return false;
-    // sync word: two upchirps right before the SFD
-    if (m_cfg.syncWord >= 0) {
-        if (!available(s - 2 * sym))
-            return false;
+    // sync word: two upchirps right before the SFD, each a nibble times 8
+    m_syncSeen = -1;
+    if (available(s - 2 * sym)) {
         const Peak a = dechirp(s - 2 * sym, false, f);
         const Peak b = dechirp(s - sym, false, f);
-        const int e1 = ((m_cfg.syncWord >> 4) & 0xF) * 8, e2 = (m_cfg.syncWord & 0xF) * 8;
-        if (circDist(a.bin, e1, m_n) > 2 || circDist(b.bin, e2, m_n) > 2)
-            return false;
+        auto nibble = [this](int bin) { return int(std::lround(double((bin + m_n) % m_n) / 8.0)) & 0xF; };
+        m_syncSeen = (nibble(a.bin) << 4) | nibble(b.bin);
+        if (m_cfg.syncWord >= 0) {
+            const int e1 = ((m_cfg.syncWord >> 4) & 0xF) * 8, e2 = (m_cfg.syncWord & 0xF) * 8;
+            if (circDist(a.bin, e1, m_n) > 2 || circDist(b.bin, e2, m_n) > 2)
+                return false;
+        }
+    } else if (m_cfg.syncWord >= 0) {
+        return false;
     }
     // fine frequency offset from the phase advance across preamble symbols
     cf acc(0, 0), later;
@@ -374,6 +379,7 @@ void LoraReceiver::tryDecode()
     pkt.noiseDb = 10.0 * std::log10(s2);
     pkt.snrDb = 10.0 * std::log10(a2 / s2 + 1e-20);
     pkt.sampleIndex = quint64(std::max(0.0, m_dataStart));
+    pkt.syncWord = m_syncSeen;
     if (m_cb)
         m_cb(pkt);
 }

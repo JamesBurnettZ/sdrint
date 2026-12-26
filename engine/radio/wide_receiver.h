@@ -214,4 +214,3 @@ private:
 } // namespace sdrint::radio
 
 Q_DECLARE_METATYPE(sdrint::radio::SweepChunk)
-Q_DECLARE_METATYPE(sdrint::radio::LoraDetection)

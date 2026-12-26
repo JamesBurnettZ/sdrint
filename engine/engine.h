@@ -9,6 +9,7 @@
 #include "codec/codecs.h"
 #include "collectors/adsb_collector.h"
 #include "collectors/aprs_collector.h"
+#include "collectors/lora_collector.h"
 #include "collectors/mesh_collector.h"
 #include "collectors/monitor_controller.h"
 #include "collectors/radio_collectors.h"
@@ -56,6 +57,7 @@ public:
     std::shared_ptr<AdsbCollector> adsb;
     std::shared_ptr<MeshCollector> mesh;
     std::shared_ptr<MeshcoreCollector> meshcore;
+    std::shared_ptr<LoraCollector> lora;   // the LoRa tab
     std::shared_ptr<IsmCollector> ism;
     std::shared_ptr<UatCollector> uat;
     std::shared_ptr<Vdl2Collector> vdl2;

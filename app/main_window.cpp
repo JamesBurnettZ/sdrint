@@ -10,6 +10,7 @@
 #include "core/version.h"
 #include "helpers.h"
 #include "pages/data_page.h"
+#include "pages/lora_page.h"
 #include "pages/tuner_page.h"
 #include "widgets/contact_dialog.h"
 #include "pages/hits_page.h"
@@ -118,6 +119,10 @@ MainWindow::MainWindow(AppContext* ctx, QWidget* parent) : QMainWindow(parent), 
     connect(data, &DataPage::eventActivated, this, &MainWindow::showEventDetail);
     connect(data, &DataPage::showOnMap, this, &MainWindow::showOnMap);
     addFixed(QStringLiteral("data"), tr("Data"), data);
+    auto* lora = new LoraPage(ctx, this);
+    connect(lora, &LoraPage::eventActivated, this, &MainWindow::showEventDetail);
+    connect(lora, &LoraPage::showOnMap, this, &MainWindow::showOnMap);
+    addFixed(QStringLiteral("lora"), tr("LoRa"), lora);
     auto* scan = new ScanlistPage(ctx, this);
     connect(scan, &ScanlistPage::openSignal, this, &MainWindow::openSignal);
     addFixed(QStringLiteral("scanlist"), tr("Scanlist"), scan);
@@ -400,7 +405,7 @@ void MainWindow::buildMenus()
     receivers->addAction(tr("Stop all"), m_ctx->engine()->controller, &MonitorController::stopAll);
 
     QMenu* view = menuBar()->addMenu(tr("&View"));
-    const std::pair<QString, QString> pages[] = {{QStringLiteral("sweep"), tr("&Sweep")}, {QStringLiteral("tuner"), tr("&Tuner")}, {QStringLiteral("data"), tr("&Data")}, {QStringLiteral("scanlist"), tr("Sc&anlist")}, {QStringLiteral("contacts"), tr("&Contacts")}};
+    const std::pair<QString, QString> pages[] = {{QStringLiteral("sweep"), tr("&Sweep")}, {QStringLiteral("tuner"), tr("&Tuner")}, {QStringLiteral("data"), tr("&Data")}, {QStringLiteral("lora"), tr("&LoRa")}, {QStringLiteral("scanlist"), tr("Sc&anlist")}, {QStringLiteral("contacts"), tr("&Contacts")}};
     int key = Qt::Key_1;
     for (const auto& [id, title] : pages) {
         QAction* a = view->addAction(title, this, [this, p = id] { openPage(p); });

@@ -37,6 +37,8 @@ QString sourceName(const QString& s)
         return QStringLiteral("Analog voice");
     if (s == kSourceVdl2)
         return QStringLiteral("VDL2");
+    if (s == QLatin1String("lora"))
+        return QStringLiteral("LoRa");
     return s;
 }
 

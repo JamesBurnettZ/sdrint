@@ -20,6 +20,7 @@
 
 #include "dsp/fft.h"
 
+#include <QMetaType>
 #include <QString>
 #include <memory>
 #include <vector>
@@ -70,3 +71,4 @@ private:
 };
 
 } // namespace sdrint::radio
+Q_DECLARE_METATYPE(sdrint::radio::LoraDetection)

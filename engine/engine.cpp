@@ -47,6 +47,7 @@ Engine::Engine(const EngineOptions& opts, QObject* parent) : QObject(parent), op
     ism = std::make_shared<IsmCollector>();
     uat = std::make_shared<UatCollector>();
     vdl2 = std::make_shared<Vdl2Collector>();
+    lora = std::make_shared<LoraCollector>();
     controller = new MonitorController(arbiter, this);
     for (Collector* c : collectors())
         c->setSpectrumBus(bus);
@@ -57,6 +58,7 @@ Engine::Engine(const EngineOptions& opts, QObject* parent) : QObject(parent), op
     controller->addCollector(ism.get(), ism);
     controller->addCollector(uat.get(), uat);
     controller->addCollector(vdl2.get(), vdl2);
+    controller->addCollector(lora.get(), lora);
 
     for (Collector* c : collectors()) {
         connect(c, &Collector::eventDecoded, db, [this](const Event& e) { db->submit(e); });
@@ -97,7 +99,7 @@ Engine::~Engine()
 
 QList<Collector*> Engine::collectors() const
 {
-    return {aprs.get(), adsb.get(), mesh.get(), meshcore.get(), ism.get(), uat.get(), vdl2.get()};
+    return {aprs.get(), adsb.get(), mesh.get(), meshcore.get(), ism.get(), uat.get(), vdl2.get(), lora.get()};
 }
 
 void Engine::start()
@@ -122,6 +124,8 @@ double Engine::targetHz(const QString& source) const
         return 1090e6;
     if (source == kSourceMesh)
         return settings.meshFreqHz;
+    if (source == QLatin1String("lora"))
+        return settings.loraCenterHz;
     if (AppSettings::radioSources().contains(source)) {
         const QList<double> f = settings.radio(source).freqsHz;
         return f.isEmpty() ? 0 : f.first();
@@ -149,6 +153,11 @@ void Engine::applySettings()
     mesh->setGain(settings.meshGainTenths);
     mesh->setPpm(settings.meshPpm);
     mesh->setChannels(lora::meshChannelList(settings.meshDecodePublic, settings.meshChannels));
+    lora->setFrequencies({settings.loraCenterHz});
+    lora->setGain(settings.loraGainTenths);
+    lora->setPpm(settings.loraPpm);
+    lora->setChannels(lora::meshChannelList(settings.meshDecodePublic, settings.meshChannels));
+    controller->setPreferredDevice(QStringLiteral("lora"), settings.loraDeviceId);
     meshcore->setModem(settings.meshcoreSf, settings.meshcoreBwHz);
     for (RadioCollector* c : std::initializer_list<RadioCollector*>{meshcore.get(), ism.get(), uat.get(), vdl2.get()}) {
         const AppSettings::Radio r = settings.radio(c->source());

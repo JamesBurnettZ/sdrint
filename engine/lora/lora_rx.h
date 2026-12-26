@@ -35,6 +35,7 @@ struct LoraPacket {
     double snrDb = 0;
     double noiseDb = -120;
     quint64 sampleIndex = 0;   // start of the data symbols, in input samples
+    int syncWord = -1;         // as received (Meshtastic 0x2B, LoRaWAN 0x34, MeshCore and private 0x12)
 };
 
 struct LoraRxStats {
@@ -112,6 +113,7 @@ private:
     // packet being decoded (positions in input samples)
     double m_dataStart = 0;
     double m_cfoBins = 0;
+    int m_syncSeen = -1;
     double m_symLen = 0;
     std::vector<int> m_raw;
     int m_needSymbols = 0;

@@ -143,6 +143,12 @@ void AppSettings::load(QSettings& s)
     meshFreqHz = s.value(QStringLiteral("mesh/freqHz"), d.meshFreqHz).toDouble();
     meshGainTenths = s.value(QStringLiteral("mesh/gainTenths"), d.meshGainTenths).toInt();
     meshPpm = s.value(QStringLiteral("mesh/ppm"), 0).toInt();
+    loraCenterHz = s.value(QStringLiteral("lora/centerHz"), d.loraCenterHz).toDouble();
+    if (loraCenterHz < 24e6 || loraCenterHz > 1766e6)
+        loraCenterHz = d.loraCenterHz;
+    loraDeviceId = s.value(QStringLiteral("lora/deviceId")).toString();
+    loraGainTenths = s.value(QStringLiteral("lora/gainTenths"), d.loraGainTenths).toInt();
+    loraPpm = s.value(QStringLiteral("lora/ppm"), 0).toInt();
     meshDecodePublic = s.value(QStringLiteral("mesh/decodePublic"), true).toBool();
     meshChannels.clear();
     for (const QString& stored : s.value(QStringLiteral("mesh/channels")).toStringList()) {
@@ -253,6 +259,10 @@ void AppSettings::save(QSettings& s) const
     s.setValue(QStringLiteral("mesh/freqHz"), meshFreqHz);
     s.setValue(QStringLiteral("mesh/gainTenths"), meshGainTenths);
     s.setValue(QStringLiteral("mesh/ppm"), meshPpm);
+    s.setValue(QStringLiteral("lora/centerHz"), loraCenterHz);
+    s.setValue(QStringLiteral("lora/deviceId"), loraDeviceId);
+    s.setValue(QStringLiteral("lora/gainTenths"), loraGainTenths);
+    s.setValue(QStringLiteral("lora/ppm"), loraPpm);
     s.setValue(QStringLiteral("mesh/decodePublic"), meshDecodePublic);
     QStringList storedChannels;
     for (const QString& c : meshChannels) {

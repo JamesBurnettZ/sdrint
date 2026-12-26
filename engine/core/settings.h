@@ -33,6 +33,11 @@ struct AppSettings {
     int meshPpm = 0;
     bool meshDecodePublic = true;   // decrypt the public default channel (published key)
     QStringList meshChannels;       // the user's own channels: "name|base64 key" (kept encrypted on disk)
+    // the LoRa tab: the 2 MHz it listens to (its centre), and with which dongle
+    double loraCenterHz = 906.5e6;
+    QString loraDeviceId;
+    int loraGainTenths = -1;
+    int loraPpm = 0;
     std::optional<double> homeLat;
     std::optional<double> homeLon;
 

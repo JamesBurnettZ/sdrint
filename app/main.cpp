@@ -131,9 +131,12 @@ int main(int argc, char** argv)
         const QString file = p.value(shot);
         // start the receivers once the first dongle scan is done (real dongles are probed first)
         auto conn = std::make_shared<QMetaObject::Connection>();
-        *conn = QObject::connect(ctx.engine()->deviceMonitor, &device::DeviceMonitor::scanned, &ctx, [&ctx, conn] {
+        const bool lora = p.value(page) == QLatin1String("lora");
+        *conn = QObject::connect(ctx.engine()->deviceMonitor, &device::DeviceMonitor::scanned, &ctx, [&ctx, conn, lora] {
             QObject::disconnect(*conn);
-            if (ctx.simulated())
+            if (ctx.simulated() && lora)   // the LoRa tab alone, on its own dongle
+                ctx.engine()->controller->monitor(QStringLiteral("lora"));
+            else if (ctx.simulated())
                 ctx.engine()->controller->startAll();
         }, Qt::QueuedConnection);   // after the controller has received the dongle list
         const int delayMs = qEnvironmentVariableIntValue("SDRINT_SCREENSHOT_MS") > 0

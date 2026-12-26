@@ -7,6 +7,15 @@ are, and decodes them:
 - **Sweep** a range: every signal that a decoder could verify is listed with its
   protocol, width, modulation and how often it is on the air. (Voice without a
   squelch code, such as airband, cannot be verified: type its frequency in.)
+- **LoRa tab**: 2 MHz of a LoRa band at once, with a live spectrum and
+  waterfall, steps of 1.8 MHz up and down the band (◀ ▶ or Ctrl+Left/Right), or
+  a click in the spectrum to centre there. Every transmission is found at any
+  setting and gets a decoder of its own, which reads it by its sync word:
+  Meshtastic (headers, and messages on the public default key, the simple keys
+  and your own), MeshCore node adverts, LoRaWAN (device address, frame counter
+  and port; DevEUI and JoinEUI of join requests; the payload stays encrypted),
+  and anything else as text or bytes. Tables of the transmitters, the channels
+  heard (decoded or not) and the packets.
 - **LoRa in a sweep**: with *Look for LoRa* ticked, every sweep step in the 433,
   868 and 902–928 MHz bands is searched for LoRa chirps at any spreading factor
   (7–12) and bandwidth (62.5–500 kHz), also below the noise floor (down to about
