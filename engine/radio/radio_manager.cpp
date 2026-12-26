@@ -34,7 +34,7 @@ QJsonObject SweepConfig::toJson() const
         r.append(QJsonArray{p.first, p.second});
     return {{QStringLiteral("ranges"), r}, {QStringLiteral("thresholdDb"), thresholdDb}, {QStringLiteral("dwellMs"), dwellMs},
             {QStringLiteral("continuous"), continuous}, {QStringLiteral("identify"), identify},
-            {QStringLiteral("checkSec"), identifySec}};
+            {QStringLiteral("checkSec"), identifySec}, {QStringLiteral("lora"), lora}};
 }
 
 SweepConfig SweepConfig::fromJson(const QJsonObject& o)
@@ -50,6 +50,7 @@ SweepConfig SweepConfig::fromJson(const QJsonObject& o)
     c.continuous = o.value(QStringLiteral("continuous")).toBool(true);
     c.identify = o.value(QStringLiteral("identify")).toBool(true);
     c.identifySec = std::clamp(o.value(QStringLiteral("checkSec")).toInt(15), 5, 120);
+    c.lora = o.value(QStringLiteral("lora")).toBool(true);
     return c;
 }
 
@@ -570,6 +571,8 @@ std::shared_ptr<RadioManager::Rx> RadioManager::makeRx(const QString& device)
         }
     });
     connect(rx->sink.get(), &WideReceiver::swept, this, [this, device](const SweepChunk& c) { onChunk(device, c); });
+    connect(rx->sink.get(), &WideReceiver::loraFound, this,
+            [this, device](quint64 serial, const LoraDetection& d) { onLora(device, serial, d); });
     return rx;
 }
 
@@ -1073,6 +1076,7 @@ void RadioManager::beginPass(Rx& rx)
     p.dwellMs = m_sweepCfg.dwellMs;
     p.serial = w.serial = ++m_sweepSerial;
     rx.center = m_centers[0];
+    rx.sink->setLoraScan(m_sweepCfg.lora && !m_sweepCfg.learn);
     rx.sink->setSweep(p);
 }
 
@@ -1171,6 +1175,68 @@ void RadioManager::onChunk(const QString& device, const SweepChunk& c)
     if (!m_sweepCfg.identify || hasHelpers() || !beginIdentify(*rx))
         passDone(*rx);
     emit changed();
+}
+
+// The sweep's LoRa search found something: a chirp is LoRa and nothing
+// else, so it is listed (verified) at once, and goes to Contacts.
+void RadioManager::onLora(const QString& device, quint64 serial, const LoraDetection& d)
+{
+    Rx* rx = nullptr;
+    for (Rx* x : sweepers())
+        if (x->device == device)
+            rx = x;
+    if (!m_sweepOn || !rx || serial != rx->sw.serial || m_sweepCfg.learn)
+        return;
+    const bool wanted = std::any_of(m_sweepCfg.ranges.begin(), m_sweepCfg.ranges.end(), [&](const QPair<double, double>& r) {
+        return d.freqHz >= std::min(r.first, r.second) - d.bandwidth / 2 && d.freqHz <= std::max(r.first, r.second) + d.bandwidth / 2;
+    });
+    if (!wanted || !inLoraBand(d.freqHz))
+        return;
+    Peak p;
+    p.freqHz = d.freqHz;
+    p.widthHz = d.bandwidth;
+    p.snrDb = d.snrDb;
+    // the sweep's own look at the spectrum counts it as seen; only what that
+    // missed (below the noise, or between its looks) is added here
+    quint64 id = 0;
+    if (const Hit* known = m_hits->at(d.freqHz, d.bandwidth / 2); known && known->service.isEmpty()) {
+        id = known->id;
+    } else {
+        const QList<quint64> ids = m_hits->swept(d.freqHz - 1, d.freqHz + 1, {p});
+        if (ids.isEmpty())
+            return;
+        id = ids.first();
+    }
+    const Hit* h = m_hits->find(id);
+    if (!h || h->ignored)
+        return;
+    const QString modulation = loraModulation(d.sf, d.bandwidth);
+    const QString protocol = d.plan.isEmpty() ? QStringLiteral("LoRa") : QStringLiteral("Likely %1").arg(d.plan);
+    m_hits->identified(id, modulation, protocol, Hit::Confirmed);
+    if (!d.plan.isEmpty())
+        m_hits->place(id, d.freqHz, d.bandwidth);   // the channel plan's frequency
+    m_toIdentify.remove(id);   // nothing to listen for: it is known what it is
+
+    // to Contacts, at most once a minute for each; one transmitter is one
+    // contact, under the frequency of its entry in the list
+    const double hz = m_hits->find(id) ? m_hits->find(id)->freqHz : d.freqHz;
+    Event e;
+    e.tsMs = nowMs();
+    e.source = kSourceRadio;
+    e.freqMhz = hz / 1e6;
+    e.sourceId = QStringLiteral("LoRa %1 SF%2/%3").arg(hz / 1e6, 0, 'f', 4).arg(d.sf).arg(d.bandwidth / 1e3);
+    if (e.tsMs - m_loraLogged.value(e.sourceId) < 60000)
+        return;
+    m_loraLogged.insert(e.sourceId, e.tsMs);
+    e.name = d.plan.isEmpty() ? QStringLiteral("LoRa %1 MHz").arg(hz / 1e6, 0, 'f', 4)
+                              : QStringLiteral("%1 %2 MHz").arg(d.plan).arg(hz / 1e6, 0, 'f', 4);
+    e.summary = QStringLiteral("%1%2, SNR %3 dB").arg(modulation, d.plan.isEmpty() ? QString() : QStringLiteral(", likely ") + d.plan)
+                    .arg(d.snrDb, 0, 'f', 0);
+    e.payload = {{QStringLiteral("protocol"), QStringLiteral("LoRa")}, {QStringLiteral("kind"), QStringLiteral("lora")},
+                 {QStringLiteral("sf"), d.sf}, {QStringLiteral("bandwidth_khz"), d.bandwidth / 1e3},
+                 {QStringLiteral("plan"), d.plan}, {QStringLiteral("snr_db"), std::round(d.snrDb)},
+                 {QStringLiteral("text"), e.summary}};
+    emit event(e);
 }
 
 // A dongle has nothing left to do for now.
@@ -1521,6 +1587,7 @@ void RadioManager::scanOn(Rx& rx)
     p.dwellMs = 60;
     p.serial = m_scanSerial = ++m_sweepSerial;
     rx.center = p.centersHz.first();
+    rx.sink->setLoraScan(false);   // the Scanlist only listens for its channels
     rx.sink->setSweep(p);
     emit changed();
 }

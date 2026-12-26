@@ -77,6 +77,8 @@ public:
     // A sweep looked at lo..hi and found these. Returns the ids seen.
     QList<quint64> swept(double loHz, double hiHz, const std::vector<Peak>& peaks);
     void identified(quint64 id, const QString& modulation, const QString& protocol, Hit::Confidence c);
+    // where it is exactly, and how wide (a LoRa channel found): unless typed in or being listened to
+    void place(quint64 id, double hz, double widthHz);
     void tried(quint64 id);
     void hold(quint64 id, bool on);   // being listened to: sweeps do not correct its frequency
     void setServiceFrequency(const QString& source, double hz);

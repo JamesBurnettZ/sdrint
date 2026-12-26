@@ -53,6 +53,7 @@ private:
     QDoubleSpinBox* m_threshold;
     QSpinBox* m_identSec;
     QCheckBox* m_continuous;
+    QCheckBox* m_lora;
     DonglePicker* m_dongle;
     VerifyDongles* m_verify;
     QPushButton* m_start;

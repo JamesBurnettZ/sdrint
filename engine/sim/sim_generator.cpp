@@ -223,7 +223,7 @@ void SimGenerator::genMeshcore(const device::TuneConfig& cfg, size_t pairs, qint
             sp.sampleRate = fs;
             sp.clockErrorPpm = tx.ppm;
             sp.carrierHz = freq;
-            sp.extraOffsetHz = rel;
+            sp.extraOffsetHz = 0;   // moved to its place block by block
             sp.amplitude = tx.amplitude;
             m_mcTx = loraFrameIq(lora::encodeFrame(tx.frame, lp), sp);
             m_mcPos = 0;
@@ -233,9 +233,17 @@ void SimGenerator::genMeshcore(const device::TuneConfig& cfg, size_t pairs, qint
             if (i >= pairs)
                 break;
         }
+        // made at 0 Hz and moved to where the dongle is now: a sweep may
+        // retune in the middle of a packet; the transmitter stays put
         const size_t n = std::min(pairs - i, m_mcTx.size() - m_mcPos);
-        for (size_t k = 0; k < n; ++k)
-            m_buf[i + k] += m_mcTx[m_mcPos + k];
+        const double step = 2 * M_PI * rel / fs;
+        if (std::fabs(rel) < fs / 2) {   // else outside the dongle's band
+            for (size_t k = 0; k < n; ++k) {
+                m_buf[i + k] += m_mcTx[m_mcPos + k] * cf(float(std::cos(m_mcPhase)), float(std::sin(m_mcPhase)));
+                m_mcPhase += step;
+            }
+            m_mcPhase = std::remainder(m_mcPhase, 2 * M_PI);
+        }
         m_mcPos += n;
         i += n;
     }
@@ -272,7 +280,7 @@ void SimGenerator::genMesh(const device::TuneConfig& cfg, size_t pairs, qint64 t
             sp.sampleRate = fs;
             sp.clockErrorPpm = tx.ppm;
             sp.carrierHz = freq;
-            sp.extraOffsetHz = rel;
+            sp.extraOffsetHz = 0;   // moved to its place block by block
             sp.amplitude = tx.amplitude;
             m_meshTx = loraFrameIq(lora::encodeFrame(tx.frame, lp), sp);
             m_meshPos = 0;
@@ -282,9 +290,17 @@ void SimGenerator::genMesh(const device::TuneConfig& cfg, size_t pairs, qint64 t
             if (i >= pairs)
                 break;
         }
+        // made at 0 Hz and moved to where the dongle is now: a sweep may
+        // retune in the middle of a packet; the transmitter stays put
         const size_t n = std::min(pairs - i, m_meshTx.size() - m_meshPos);
-        for (size_t k = 0; k < n; ++k)
-            m_buf[i + k] += m_meshTx[m_meshPos + k];
+        const double step = 2 * M_PI * rel / fs;
+        if (std::fabs(rel) < fs / 2) {   // else outside the dongle's band
+            for (size_t k = 0; k < n; ++k) {
+                m_buf[i + k] += m_meshTx[m_meshPos + k] * cf(float(std::cos(m_meshPhase)), float(std::sin(m_meshPhase)));
+                m_meshPhase += step;
+            }
+            m_meshPhase = std::remainder(m_meshPhase, 2 * M_PI);
+        }
         m_meshPos += n;
         i += n;
     }

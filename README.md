@@ -7,6 +7,14 @@ are, and decodes them:
 - **Sweep** a range: every signal that a decoder could verify is listed with its
   protocol, width, modulation and how often it is on the air. (Voice without a
   squelch code, such as airband, cannot be verified: type its frequency in.)
+- **LoRa in a sweep**: with *Look for LoRa* ticked, every sweep step in the 433,
+  868 and 902–928 MHz bands is searched for LoRa chirps at any spreading factor
+  (7–12) and bandwidth (62.5–500 kHz), also below the noise floor (down to about
+  −3 dB SNR at SF7 and −12 dB at SF12). A chirp is LoRa and nothing else, so what
+  is found is listed as verified at once, with its settings and the network it
+  most likely is by its channel (Meshtastic and its preset, MeshCore, LoRaWAN
+  uplink or downlink), and goes to Contacts. Short packets on a busy band are
+  caught over time: each step is listened to for 60 ms of every pass.
 - **Type in a frequency** on the Tuner tab: it is received, identified and decoded.
 - **Digital voice**: P25 Phase 1 and 2 (and following the calls of a trunked
   system), DMR, NXDN, D-STAR, System Fusion, dPMR, M17, X2-TDMA, EDACS/ProVoice

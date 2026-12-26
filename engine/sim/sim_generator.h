@@ -62,11 +62,13 @@ private:
     std::deque<MeshTx> m_mcQueue;
     std::vector<cf> m_mcTx;
     size_t m_mcPos = 0;
+    double m_mcPhase = 0;
     qint64 m_mcLastMs = 0;
     // current Meshtastic packet, pre-rendered
     std::deque<MeshTx> m_meshQueue;
     std::vector<cf> m_meshTx;
     size_t m_meshPos = 0;
+    double m_meshPhase = 0;
     qint64 m_meshLastMs = 0;
 };
 

@@ -54,6 +54,7 @@ struct SweepConfig {
     bool identify = true;      // listen to what was found and decode it
     int identifySec = 15;      // at first; longer for what looks promising
     bool learn = false;        // one pass; everything found is ignored from then on
+    bool lora = true;          // look for LoRa in the 433, 868 and 915 MHz bands
     QJsonObject toJson() const;
     static SweepConfig fromJson(const QJsonObject& o);
 };
@@ -291,6 +292,7 @@ private:
     bool fits(const QList<quint64>& ids, double* center) const;
     void onOwnerState(const QString& owner, device::OwnerState s, const QString& msg);
     void onChunk(const QString& device, const SweepChunk& c);
+    void onLora(const QString& device, quint64 serial, const LoraDetection& d);
     void assignSweep();
     bool hasHelpers() const;
     bool checking(quint64 hit) const;
@@ -352,6 +354,7 @@ private:
     QList<double> m_centers;
     quint64 m_sweepSerial = 0;
     QSet<quint64> m_toIdentify;
+    QHash<QString, qint64> m_loraLogged;   // by contact: when it last went to the log
 
     QList<ScanEntry> m_scanlist;
     ScanConfig m_scanCfg;

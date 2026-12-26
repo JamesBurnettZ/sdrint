@@ -105,6 +105,11 @@ HitsPage::HitsPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
     row->addWidget(m_identSec);
     m_continuous = new QCheckBox(tr("Keep sweeping"), card);
     row->addWidget(m_continuous);
+    m_lora = new QCheckBox(tr("Look for LoRa"), card);
+    m_lora->setToolTip(tr("In the 433, 868 and 902–928 MHz bands, every sweep step is searched for LoRa chirps, at any "
+                          "spreading factor and bandwidth, also below the noise. What is found is listed at once, with its "
+                          "settings and the network it most likely belongs to, and goes to Contacts."));
+    row->addWidget(m_lora);
     row->addStretch();
     row->addWidget(mutedLabel(tr("Verify with"), card));
     m_verify = new VerifyDongles(ctx, card);
@@ -236,6 +241,7 @@ HitsPage::HitsPage(AppContext* ctx, QWidget* parent) : QWidget(parent), m_ctx(ct
     m_threshold->setValue(c.thresholdDb);
     m_identSec->setValue(c.identifySec);
     m_continuous->setChecked(c.continuous);
+    m_lora->setChecked(c.lora);
     setRangeFields(c.ranges.value(0).first, c.ranges.value(0).second);
 
     refresh();
@@ -275,6 +281,7 @@ void HitsPage::startSweep(bool learn)
     c.thresholdDb = m_threshold->value();
     c.identifySec = m_identSec->value();
     c.continuous = m_continuous->isChecked();
+    c.lora = m_lora->isChecked();
     c.learn = learn;
     m_view->setRange(lo, hi);
     QString err;

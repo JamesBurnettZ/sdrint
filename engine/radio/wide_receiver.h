@@ -16,6 +16,7 @@
 #include "device/device_arbiter.h"
 #include "dsp/channelizer.h"
 #include "dsp/spectrum_tap.h"
+#include "radio/lora_scan.h"
 #include "radio/plan.h"
 
 #include <QByteArray>
@@ -85,6 +86,9 @@ public:
     // Any thread; taken over at the next block of samples.
     void setChannels(const QList<Vfo>& vfos, double centerHz);
     void setSweep(const SweepPlan& plan);
+    // While sweeping, look for LoRa in the steps that reach a LoRa band
+    // (on a thread of its own; a step that comes while it is busy is skipped).
+    void setLoraScan(bool on) { m_loraOn.store(on); }
     QHash<quint64, VfoState> states() const;
     double centerHz() const { return m_pubCenter.load(); }
     bool streaming() const { return m_streaming.load(); }
@@ -101,6 +105,7 @@ signals:   // emitted on the device thread
     void audio(quint64 vfo, const QByteArray& pcm);   // 16-bit mono at kAudioRate, while the squelch is open
     void tapped(quint64 vfo, const sdrint::decode::TapPtr& block);
     void swept(const sdrint::radio::SweepChunk& chunk);
+    void loraFound(quint64 serial, const sdrint::radio::LoraDetection& d);   // on the LoRa thread
 
 private:
     struct Biquad {
@@ -143,6 +148,7 @@ private:
     void publish();
     void retuneLoop();
     void clearPower();
+    void loraLoop();
 
     const QString m_name;
     std::atomic<int> m_rowsPerSecond{20};
@@ -190,8 +196,22 @@ private:
     std::atomic<double> m_pubCenter{0};
     std::atomic<bool> m_streaming{false};
     std::atomic<quint64> m_pubBlocks{0};
+
+    // LoRa search: the device thread fills m_loraBuf during a step, and the
+    // LoRa thread scans what it is handed
+    std::atomic<bool> m_loraOn{false};
+    std::vector<dsp::cf> m_loraBuf;            // device thread
+    size_t m_loraSkip = 0;
+    std::mutex m_loraMutex;
+    std::condition_variable m_loraCv;
+    std::vector<dsp::cf> m_loraJob;            // under m_loraMutex
+    double m_loraJobCenter = 0, m_loraJobRate = 0;
+    quint64 m_loraJobSerial = 0;
+    bool m_loraJobReady = false, m_loraQuit = false;
+    std::thread m_loraThread;
 };
 
 } // namespace sdrint::radio
 
 Q_DECLARE_METATYPE(sdrint::radio::SweepChunk)
+Q_DECLARE_METATYPE(sdrint::radio::LoraDetection)

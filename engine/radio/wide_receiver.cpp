@@ -25,11 +25,19 @@ WideReceiver::WideReceiver(const QString& spectrumName, QObject* parent) : QObje
 {
     qRegisterMetaType<SweepChunk>();
     qRegisterMetaType<decode::TapPtr>();
+    qRegisterMetaType<LoraDetection>();
     m_rtThread = std::thread([this] { retuneLoop(); });
+    m_loraThread = std::thread([this] { loraLoop(); });
 }
 
 WideReceiver::~WideReceiver()
 {
+    {
+        std::lock_guard<std::mutex> l(m_loraMutex);
+        m_loraQuit = true;
+    }
+    m_loraCv.notify_all();
+    m_loraThread.join();
     {
         std::lock_guard<std::mutex> l(m_rtReqMutex);
         m_rtQuit = true;
@@ -171,6 +179,8 @@ void WideReceiver::processComplex(dsp::cf* x, size_t n)
         m_settle = size_t(kSettleMs / msPerSample);
         m_ch.reset();
         clearPower();
+        m_loraBuf.clear();   // from the frequency before
+        m_loraSkip = size_t(0.010 * m_rate);
         m_nextDecision = m_ms + kSettleMs + kDecisionMs;
         for (auto& c : m_chans)
             configure(*c);   // its place in the band changed
@@ -203,8 +213,43 @@ void WideReceiver::processComplex(dsp::cf* x, size_t n)
             f[2 * i + 1] -= dq;
         }
     }
+    // a sweep step in a LoRa band: its samples for the LoRa search
+    // (after 10 ms more than the settling: a LoRa find from the frequency
+    // before would be put at the wrong place)
+    if (n && !m_sweep.centersHz.isEmpty() && m_loraOn.load(std::memory_order_relaxed)
+        && overlapsLoraBand(m_center - m_rate / 2, m_center + m_rate / 2)) {
+        const size_t skip = std::min(n, m_loraSkip);
+        m_loraSkip -= skip;
+        const size_t room = size_t(0.08 * m_rate) - std::min(m_loraBuf.size(), size_t(0.08 * m_rate));
+        m_loraBuf.insert(m_loraBuf.end(), x + skip, x + skip + std::min(n - skip, room));
+    }
     if (n)
         m_ch.push(x, n, [this] { onBlock(); });
+}
+
+void WideReceiver::loraLoop()
+{
+    std::unique_ptr<LoraScanner> scanner;
+    std::vector<dsp::cf> job;
+    for (;;) {
+        double center = 0, rate = 0;
+        quint64 serial = 0;
+        {
+            std::unique_lock<std::mutex> l(m_loraMutex);
+            m_loraCv.wait(l, [this] { return m_loraQuit || m_loraJobReady; });
+            if (m_loraQuit)
+                return;
+            job.swap(m_loraJob);
+            center = m_loraJobCenter;
+            rate = m_loraJobRate;
+            serial = m_loraJobSerial;
+            m_loraJobReady = false;
+        }
+        if (!scanner || scanner->sampleRate() != rate)
+            scanner = std::make_unique<LoraScanner>(rate);
+        for (const LoraDetection& d : scanner->scan(job.data(), job.size(), center))
+            emit loraFound(serial, d);
+    }
 }
 
 void WideReceiver::applyControl()
@@ -394,6 +439,18 @@ void WideReceiver::sweepStep()
     for (int i = 0; i < 2 * half; ++i)
         chunk.db[i] = 10.0f * std::log10(m_pAcc[size_t((i - half + kFftSize) % kFftSize)] * inv + 1e-20f);
     emit swept(chunk);
+    if (m_loraBuf.size() >= size_t(0.02 * m_rate)) {
+        std::lock_guard<std::mutex> l(m_loraMutex);
+        if (!m_loraJobReady) {   // else it is still busy with the one before: this step is skipped
+            m_loraJob.swap(m_loraBuf);
+            m_loraJobCenter = m_center;
+            m_loraJobRate = m_rate;
+            m_loraJobSerial = m_sweep.serial;
+            m_loraJobReady = true;
+            m_loraCv.notify_one();
+        }
+    }
+    m_loraBuf.clear();
     m_step = (m_step + 1) % chunk.steps;
     std::fill(m_pAcc.begin(), m_pAcc.end(), 0.f);
     m_pCount = 0;

@@ -257,6 +257,16 @@ void HitList::identified(quint64 id, const QString& modulation, const QString& p
     touch();
 }
 
+void HitList::place(quint64 id, double hz, double widthHz)
+{
+    Hit* h = get(id);
+    if (!h || h->manual || m_held.contains(id))
+        return;
+    h->freqHz = h->measuredHz = hz;
+    h->widthHz = widthHz;
+    touch();
+}
+
 void HitList::tried(quint64 id)
 {
     if (Hit* h = get(id)) {
